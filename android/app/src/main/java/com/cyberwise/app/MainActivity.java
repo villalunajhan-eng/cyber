@@ -783,9 +783,17 @@ public final class MainActivity extends Activity {
             addText(page, "No briefings in this topic yet.", 14, MUTED, false);
         }
         List<JSONObject> relatedVideos = new ArrayList<>();
+        List<String> relatedVideoIds = new ArrayList<>();
         for (JSONObject item : visible) {
-            if (!youtubeVideoId(item.optString("video_url")).isEmpty()
+            String videoUrl = item.optString("video_url");
+            String relatedVideoUrl = item.optString("related_video_url");
+            if (!youtubeVideoId(relatedVideoUrl).isEmpty() || videoUrl.isEmpty()) {
+                videoUrl = relatedVideoUrl;
+            }
+            String videoId = youtubeVideoId(videoUrl);
+            if (!videoId.isEmpty() && !relatedVideoIds.contains(videoId)
                     && !item.optString("slug").isEmpty()) {
+                relatedVideoIds.add(videoId);
                 relatedVideos.add(item);
             }
         }
@@ -795,7 +803,8 @@ public final class MainActivity extends Activity {
                 LinearLayout card = addCard(page);
                 addText(card, item.optString("topic", "Cybercrime").toUpperCase(Locale.ROOT)
                         + " · " + item.optString("source_name", "Newsroom"), 10, TEAL, true);
-                addText(card, item.optString("title", ""), 17, INK, true);
+                addText(card, item.optString("related_video_title", item.optString("title", "")),
+                        17, INK, true);
                 String slug = item.optString("slug");
                 addButton(card, "Watch related video", false, () -> showNewsDetail(slug));
             }
@@ -862,7 +871,13 @@ public final class MainActivity extends Activity {
         addText(page, item.optString("description", ""), 16, MUTED, false);
         addText(page, item.optString("content", ""), 15, INK, false);
         String video = item.optString("video_url", "");
+        String relatedVideo = item.optString("related_video_url", "");
+        if (!youtubeVideoId(relatedVideo).isEmpty() || video.isEmpty()) {
+            video = relatedVideo;
+        }
         if (!video.isEmpty()) {
+            addText(page, item.optString("related_video_title", "RELATED VIDEO"),
+                    14, TEAL, true);
             if (newsOffline) {
                 addText(page, "Videos need an internet connection. The article is saved on this device.",
                         13, MUTED, false);
