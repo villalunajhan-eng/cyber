@@ -14,3 +14,9 @@ document.querySelectorAll('.news-video-preview').forEach((preview) => {
     preview.replaceChildren(player);
   });
 });
+
+const selectedTopic = new URLSearchParams(location.search).get('topic');
+const topicResults = document.querySelector('.news-topic-result');
+if (selectedTopic && topicResults) {
+  requestAnimationFrame(() => topicResults.scrollIntoView({ block: 'start' }));
+}

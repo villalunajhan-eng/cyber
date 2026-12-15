@@ -113,7 +113,7 @@ test('native API shares learner data with the website and protects quiz answers'
   const ransomwarePage = await fetch(`${baseUrl}/news/${ransomware.id}`);
   const ransomwareHtml = await ransomwarePage.text();
   assert.match(ransomwareHtml, /class="news-video-preview" data-video-id="ckQswR0wAYw"/);
-  assert.match(ransomwareHtml, /news\.js\?v=news-video-preview-v1/);
+  assert.match(ransomwareHtml, /news\.js\?v=news-topic-results-scroll-v1/);
   assert.doesNotMatch(ransomwareHtml, /<iframe/);
   const businessEmail = news.items.find(item => item.slug === 'business-email-compromise');
   assert.equal(businessEmail.video_url, '');
@@ -146,7 +146,7 @@ test('native API shares learner data with the website and protects quiz answers'
   const newsHtml = await newsPage.text();
   assert.match(newsHtml, /<form class="category-select" method="get" action="\/news">/);
   assert.match(newsHtml, /<select id="news-topic" name="topic" data-news-topic>/);
-  assert.match(newsHtml, /<script src="\/news\.js\?v=news-video-preview-v1" defer><\/script>/);
+  assert.match(newsHtml, /<script src="\/news\.js\?v=news-topic-results-scroll-v1" defer><\/script>/);
   assert.doesNotMatch(newsHtml, />Apply<\/button>/);
   assert.match(newsHtml, /CYBERWISE THREAT BRIEFING/);
   assert.match(newsHtml, /Explore by topic/);
@@ -162,6 +162,7 @@ test('native API shares learner data with the website and protects quiz answers'
   const newsScriptText = await newsScript.text();
   assert.match(newsScriptText, /youtube-nocookie\.com\/embed/);
   assert.match(newsScriptText, /autoplay=1/);
+  assert.match(newsScriptText, /scrollIntoView/);
   const romanceNewsPage = await fetch(`${baseUrl}/news?topic=${encodeURIComponent('Romance scams')}`);
   const romanceNewsHtml = await romanceNewsPage.text();
   assert.match(romanceNewsHtml, /<option value="Romance scams" selected>Romance scams \(\d+\)<\/option>/);

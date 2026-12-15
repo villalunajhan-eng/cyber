@@ -1474,7 +1474,7 @@ body:not(.auth-body) .news-masthead .news-source-line>span{color:#8da99c}
 body:not(.auth-body) .news-masthead .news-source-line>b{color:#c6dccb}
 body:not(.auth-body) .news-masthead .news-masthead-stat>b{color:#b4ed91}
 body:not(.auth-body) .news-masthead .news-masthead-stat>span{color:#d9eed9}
-.news-topic-result{display:flex;align-items:end;justify-content:space-between;gap:12px;padding:3px 4px}
+.news-topic-result{display:flex;align-items:end;justify-content:space-between;gap:12px;padding:3px 4px;scroll-margin-top:88px}
 .news-topic-result .eyebrow{margin:0 0 3px;color:#669551;font-size:.55rem;font-weight:850;letter-spacing:.11em}
 .news-topic-result h2{margin:0;color:#2b4332;font-size:1.2rem;letter-spacing:-.03em}
 .news-topic-result>span{color:#78877b;font-size:.64rem;white-space:nowrap}
