@@ -21,9 +21,11 @@ The administrator is created only when that email does not already exist. Change
 
 ## Android app
 
-The Android APK is a native learner app that connects to the same hosted CyberWise backend and learner database as the admin website. Learners use the Android app for accounts, courses, quizzes, guides, news, progress, and profiles; admins continue to manage content and users on the website. The app requires an internet connection and uses `https://cyber-wct1.onrender.com`.
+The Android APK is a native learner app that connects to the same hosted CyberWise backend and learner database as the admin website. Learners use the Android app for accounts, courses, quizzes, guides, news, progress, and profiles; admins continue to manage content and users on the website.
 
-Deploy the latest server code before using this APK; the native app depends on the `/api/v1` JSON endpoints.
+Learners can create or sign in to a saved on-device account and take the bundled course quizzes offline. Credentials are verified locally with a salted PBKDF2 hash; passwords and the server session token are encrypted with an Android Keystore key. Selected answers are stored in app-private SQLite without calculating a score. When connectivity returns, the app verifies or creates the matching server account, submits attempts only for the active signed-in account, and the server checks the current question versions, calculates scores, and records validated progress in the shared database. A matching existing email or username requires successful sign-in before local progress is associated with it. Unvalidated attempts do not unlock later levels. Guides and news are available offline after they have been loaded once for that account. PvP and its leaderboard require an internet connection.
+
+Deploy the latest server code before using this APK; it depends on the `/api/v1` JSON endpoints, including offline-attempt synchronization at `/api/v1/sync/attempts`.
 
 On Windows, build a debug APK with:
 

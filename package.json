@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "node app.js",
-    "test": "node --test"
+    "test": "node --test",
+    "build:mobile-course": "node scripts/export-mobile-course.js"
   },
   "engines": {
     "node": ">=22.5"

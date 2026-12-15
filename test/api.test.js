@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -77,6 +78,19 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.equal(publicGuides.status, 200);
   assert.ok(Array.isArray((await publicGuides.json()).items));
 
+  const publicNews = await fetch(`${baseUrl}/api/v1/news`);
+  assert.equal(publicNews.status, 200);
+  const news = await publicNews.json();
+  assert.ok(news.items.some(item => item.topic === 'Phishing' && item.video_url.startsWith('https://')));
+  assert.ok(news.topics.some(topic => topic.topic === 'Ransomware' && topic.count >= 1));
+  const phishing = news.items.find(item => item.slug === 'phishing-recognize-and-report');
+  const phishingPage = await fetch(`${baseUrl}/news/${phishing.id}`);
+  assert.equal(phishingPage.status, 200);
+  assert.match(await phishingPage.text(), /youtube-nocookie.com\/embed\/JlQovysQBn0/);
+  const topicFilter = await fetch(`${baseUrl}/api/v1/news?topic=${encodeURIComponent('Romance scams')}`);
+  const romance = await topicFilter.json();
+  assert.ok(romance.items.every(item => item.topic === 'Romance scams'));
+
   const website = await fetch(`${baseUrl}/`);
   assert.equal(website.status, 200);
   assert.match(website.headers.get('content-type'), /text\/html/);
@@ -112,16 +126,18 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.equal(quizResponse.status, 200);
   const quiz = await quizResponse.json();
   assert.equal(quiz.questions.length, COURSE_LEVELS[0].questions.length);
-  assert.ok(quiz.questions.every(question => !Object.hasOwn(question, 'correct')));
+  assert.ok(quiz.questions.every(question => !Object.hasOwn(question, 'correct')
+    && typeof question.question_key === 'string' && question.question_version === 1));
 
   const answers = Object.fromEntries(quiz.questions.map((question, index) => [
     String(question.id),
     COURSE_LEVELS[0].questions[index].correct
   ]));
+  const onlineAttempt = { answers, client_attempt_id: crypto.randomUUID() };
   const submission = await fetch(`${baseUrl}/api/v1/quizzes/${courses.levels[0].id}/submit`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ answers })
+    body: JSON.stringify(onlineAttempt)
   });
   assert.equal(submission.status, 200);
   const result = await submission.json();
@@ -129,6 +145,13 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.equal(result.xp_earned, COURSE_LEVEL_XP);
   assert.equal(result.unlocked_level, 2);
   assert.ok(result.review.every(answer => Object.hasOwn(answer, 'correct_answer')));
+  const duplicateSubmission = await fetch(`${baseUrl}/api/v1/quizzes/${courses.levels[0].id}/submit`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(onlineAttempt)
+  });
+  assert.equal(duplicateSubmission.status, 200);
+  assert.equal((await duplicateSubmission.json()).percentage, 100);
 
   const progressResponse = await fetch(`${baseUrl}/api/v1/progress`, { headers });
   const progress = await progressResponse.json();
@@ -179,4 +202,85 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.equal(logout.status, 200);
   const revoked = await fetch(`${baseUrl}/api/v1/courses`, { headers: renewedHeaders });
   assert.equal(revoked.status, 401);
+});
+
+test('offline attempts are validated, isolated, and idempotent', async () => {
+  const suffix = Date.now();
+  const register = async name => {
+    const response = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        full_name: 'Offline Test Learner',
+        email: `${name}-${suffix}@example.test`,
+        username: `${name}_${suffix}`,
+        password: 'TestPassphrase2026',
+        confirm: 'TestPassphrase2026'
+      })
+    });
+    assert.equal(response.status, 201);
+    const body = await response.json();
+    return { token: body.token, headers: { Authorization: `Bearer ${body.token}`, 'Content-Type': 'application/json' } };
+  };
+  const firstUser = await register('offline_a');
+  const secondUser = await register('offline_b');
+  const courses = await (await fetch(`${baseUrl}/api/v1/courses`, { headers: firstUser.headers })).json();
+  const quizResponse = await fetch(`${baseUrl}/api/v1/quizzes/${courses.levels[0].id}`, { headers: firstUser.headers });
+  const quiz = await quizResponse.json();
+  const clientAttemptId = crypto.randomUUID();
+  const answers = quiz.questions.map((question, index) => ({
+    question_key: question.question_key,
+    question_version: question.question_version,
+    answer: COURSE_LEVELS[0].questions[index].correct
+  }));
+  const endpoint = `${baseUrl}/api/v1/sync/attempts`;
+  const submit = (headers, attempt) => fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ attempts: [attempt] })
+  });
+  const attempt = { client_attempt_id: clientAttemptId, course_level: 1, answers };
+
+  const staleResponse = await submit(firstUser.headers, {
+    ...attempt,
+    answers: answers.map((answer, index) => index === 0
+      ? { ...answer, question_version: answer.question_version + 1 }
+      : answer)
+  });
+  assert.equal(staleResponse.status, 200);
+  assert.equal((await staleResponse.json()).attempts[0].status, 'rejected');
+
+  const syncResponse = await submit(firstUser.headers, attempt);
+  assert.equal(syncResponse.status, 200);
+  const sync = (await syncResponse.json()).attempts[0];
+  assert.equal(sync.status, 'synced');
+  assert.equal(sync.result.percentage, 100);
+  assert.equal(sync.result.unlocked_level, 2);
+
+  const retryResponse = await submit(firstUser.headers, attempt);
+  const retry = (await retryResponse.json()).attempts[0];
+  assert.equal(retry.status, 'synced');
+  assert.equal(retry.already_synced, true);
+
+  const otherAccountResponse = await submit(secondUser.headers, attempt);
+  const otherAccount = (await otherAccountResponse.json()).attempts[0];
+  assert.equal(otherAccount.status, 'rejected');
+
+  const progress = await (await fetch(`${baseUrl}/api/v1/progress`, { headers: firstUser.headers })).json();
+  assert.equal(progress.summary.attempts, 1);
+  assert.deepEqual(progress.course.completedLevels, [1]);
+});
+
+test('bundled Android course content contains no answer keys', async () => {
+  const assetUrl = new URL('../android/app/src/main/assets/course-content.json', import.meta.url);
+  const course = JSON.parse(await readFile(assetUrl, 'utf8'));
+  assert.equal(course.levels.length, COURSE_LEVELS.length);
+  for (const level of course.levels) {
+    for (const question of level.questions) {
+      assert.equal(typeof question.questionKey, 'string');
+      assert.equal(question.questionVersion, 1);
+      assert.equal(Object.hasOwn(question, 'correct'), false);
+      assert.equal(Object.hasOwn(question, 'explanation'), false);
+    }
+  }
 });

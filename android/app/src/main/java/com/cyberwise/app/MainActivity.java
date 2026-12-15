@@ -17,6 +17,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -33,8 +34,10 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
@@ -48,6 +51,7 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     private static final String PREFERENCES = "cyberwise_session";
     private static final String TOKEN_KEY = "api_token";
+    private static final String NEWS_CACHE = "news_catalog";
     private static final int INK = Color.rgb(20, 32, 54);
     private static final int MUTED = Color.rgb(93, 106, 125);
     private static final int BACKGROUND = Color.rgb(244, 247, 242);
@@ -61,6 +65,9 @@ public final class MainActivity extends Activity {
     private LinearLayout root;
     private LinearLayout content;
     private int currentTab = -1;
+    private JSONObject newsCatalog;
+    private String newsTopic = "";
+    private boolean newsOffline;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -660,55 +667,173 @@ public final class MainActivity extends Activity {
     private void showNews() {
         beginLoading("Cybercrime news", 3);
         request("GET", "/api/v1/news", null, false, (status, response, error) -> {
-            if (error != null) {
-                showMessage(error);
-                return;
-            }
-            LinearLayout page = startScreen("Cybercrime news", 3, true);
-            addText(page, "Signal over noise.", 22, INK, true);
-            addText(page, "Briefings from identified sources, managed by your CyberWise team.", 14, MUTED, false);
-            JSONArray items = response.optJSONArray("items");
-            if (items == null || items.length() == 0) {
-                addText(page, "No news has been published yet.", 14, MUTED, false);
-                return;
-            }
-            for (int i = 0; i < items.length(); i++) {
-                JSONObject item = items.optJSONObject(i);
-                if (item == null) {
-                    continue;
+            if (error != null || !hasTopicNews(response)) {
+                JSONObject saved = savedNews();
+                if (saved == null) {
+                    showMessage(error == null ? "Cybercrime briefings are not available yet." : error);
+                    return;
                 }
-                LinearLayout card = addCard(page);
-                addText(card, item.optString("source_name", "CyberWise") + " · "
-                        + item.optString("publication_date", ""), 11, TEAL, true);
-                addText(card, item.optString("title", ""), 18, INK, true);
-                addText(card, item.optString("description", ""), 14, MUTED, false);
-                final int id = item.optInt("id");
-                addButton(card, "Read briefing", false, () -> showNewsDetail(id));
+                newsCatalog = saved;
+                newsOffline = error != null;
+                renderNews();
+                return;
             }
+            newsCatalog = response;
+            newsOffline = false;
+            preferences.edit().putString(NEWS_CACHE, response.toString()).apply();
+            renderNews();
         });
     }
 
-    private void showNewsDetail(int id) {
-        beginLoading("News briefing", 3);
-        request("GET", "/api/v1/news/" + id, null, false, (status, response, error) -> {
-            if (error != null) {
-                showMessage(error);
-                return;
+    private boolean hasTopicNews(JSONObject response) {
+        JSONArray items = response == null ? null : response.optJSONArray("items");
+        JSONObject first = items == null || items.length() == 0 ? null : items.optJSONObject(0);
+        return first != null && !first.optString("slug").isEmpty();
+    }
+
+    private JSONObject savedNews() {
+        String saved = preferences.getString(NEWS_CACHE, null);
+        if (saved != null) {
+            try {
+                JSONObject catalog = new JSONObject(saved);
+                if (hasTopicNews(catalog)) {
+                    return catalog;
+                }
+            } catch (JSONException exception) {
+                Log.w("CyberWise", "Saved news catalog could not be read.", exception);
             }
-            JSONObject item = response.optJSONObject("item");
-            LinearLayout page = startScreen("News briefing", 3, true);
-            if (item == null) {
-                addText(page, "This briefing is unavailable.", 14, MUTED, false);
-                return;
+        }
+        try (InputStream input = getAssets().open("news-briefings.json");
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
             }
-            addText(page, item.optString("source_name", "CyberWise") + " · "
-                    + item.optString("publication_date", ""), 11, TEAL, true);
-            addText(page, item.optString("title", ""), 24, INK, true);
-            addText(page, item.optString("description", ""), 16, MUTED, false);
-            addText(page, item.optString("content", ""), 15, INK, false);
-            addButton(page, "Open original source", false, () -> openExternal(item.optString("source_url", "")));
-            addButton(page, "Back to news", false, this::showNews);
+            return new JSONObject(output.toString(StandardCharsets.UTF_8));
+        } catch (IOException | JSONException exception) {
+            Log.w("CyberWise", "Bundled news catalog could not be read.", exception);
+            return null;
+        }
+    }
+
+    private void renderNews() {
+        LinearLayout page = startScreen("Cybercrime news", 3, true);
+        addText(page, "Signal over noise.", 22, INK, true);
+        addText(page, newsOffline
+                ? "You are offline. Saved briefings are still available. Videos play when you are back online."
+                : "Briefings stay on this device after they load. Videos play while you are online.", 14, MUTED, false);
+        addNewsTopics(page);
+        JSONArray items = newsCatalog == null ? null : newsCatalog.optJSONArray("items");
+        int shown = 0;
+        if (items != null) {
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item == null || !newsTopic.isEmpty() && !newsTopic.equals(item.optString("topic"))) {
+                    continue;
+                }
+                shown++;
+                LinearLayout card = addCard(page);
+                addText(card, item.optString("topic", "General").toUpperCase(Locale.ROOT), 11, TEAL, true);
+                addText(card, item.optString("title", ""), 18, INK, true);
+                addText(card, item.optString("description", ""), 14, MUTED, false);
+                if (!item.optString("video_url").isEmpty()) {
+                    addText(card, "Includes a video", 12, TEAL, true);
+                }
+                final String slug = item.optString("slug");
+                addButton(card, "Read briefing", false, () -> showNewsDetail(slug));
+            }
+        }
+        if (shown == 0) {
+            addText(page, "No briefings in this topic yet.", 14, MUTED, false);
+        }
+    }
+
+    private void addNewsTopics(LinearLayout page) {
+        List<String> categories = new ArrayList<>();
+        List<String> categoryLabels = new ArrayList<>();
+        categories.add("");
+        categoryLabels.add("All categories");
+        JSONArray topics = newsCatalog == null ? null : newsCatalog.optJSONArray("topics");
+        if (topics != null) {
+            for (int i = 0; i < topics.length(); i++) {
+                JSONObject topic = topics.optJSONObject(i);
+                if (topic == null || topic.optString("topic").isEmpty()) {
+                    continue;
+                }
+                String name = topic.optString("topic");
+                categories.add(name);
+                categoryLabels.add(name);
+            }
+        }
+
+        addText(page, "Category", 14, INK, true);
+        Spinner picker = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, categoryLabels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        picker.setAdapter(adapter);
+        int selectedCategory = categories.indexOf(newsTopic);
+        picker.setSelection(selectedCategory < 0 ? 0 : selectedCategory);
+        picker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                String selected = categories.get(position);
+                if (!selected.equals(newsTopic)) {
+                    newsTopic = selected;
+                    renderNews();
+                }
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
         });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(8);
+        page.addView(picker, params);
+    }
+
+    private void showNewsDetail(String slug) {
+        JSONObject item = newsItem(slug);
+        LinearLayout page = startScreen("News briefing", 3, true);
+        if (item == null) {
+            addText(page, "This briefing is unavailable.", 14, MUTED, false);
+            addButton(page, "Back to news", false, this::showNews);
+            return;
+        }
+        addText(page, item.optString("topic", "General").toUpperCase(Locale.ROOT) + " · "
+                + item.optString("source_name", "CyberWise"), 11, TEAL, true);
+        addText(page, item.optString("title", ""), 24, INK, true);
+        addText(page, item.optString("description", ""), 16, MUTED, false);
+        addText(page, item.optString("content", ""), 15, INK, false);
+        String video = item.optString("video_url", "");
+        if (!video.isEmpty()) {
+            addButton(page, newsOffline ? "Video needs an internet connection" : "Watch video", !newsOffline, () -> {
+                if (newsOffline) {
+                    showMessage("Videos play when you are back online. The article is saved on this device.");
+                    return;
+                }
+                openExternal(video);
+            });
+        }
+        addButton(page, "Open original source", false, () -> openExternal(item.optString("source_url", "")));
+        addButton(page, "Back to news", false, this::showNews);
+    }
+
+    private JSONObject newsItem(String slug) {
+        JSONArray items = newsCatalog == null ? null : newsCatalog.optJSONArray("items");
+        if (items == null) {
+            return null;
+        }
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item != null && slug.equals(item.optString("slug"))) {
+                return item;
+            }
+        }
+        return null;
     }
 
     private void openExternal(String value) {
@@ -986,9 +1111,12 @@ public final class MainActivity extends Activity {
 
     private void logout() {
         request("POST", "/api/v1/auth/logout", new JSONObject(), true, (status, response, error) -> {
-            clearSession();
-            showLogin(error == null ? null : "Signed out on this device.");
+            if (error != null) {
+                showLogin("Signed out on this device.");
+            }
         });
+        clearSession();
+        showLogin(null);
     }
 
     @Override
