@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
-import { randomBytes, scryptSync, timingSafeEqual, createHmac } from 'node:crypto';
+import { randomBytes, scryptSync, timingSafeEqual, createHmac, createHash } from 'node:crypto';
 import { createReadStream, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { COURSE_LEVELS, COURSE_PASS_PERCENTAGE, COURSE_LEVEL_XP } from './course-content.js';
@@ -27,6 +27,9 @@ if(!db.prepare('PRAGMA table_info(users)').all().some(column=>column.name==='ava
 if(!db.prepare('PRAGMA table_info(quizzes)').all().some(column=>column.name==='course_level'))db.exec('ALTER TABLE quizzes ADD COLUMN course_level INTEGER');
 db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS quizzes_course_level ON quizzes(course_level) WHERE course_level IS NOT NULL;
 CREATE TABLE IF NOT EXISTS user_course_levels(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, course_level INTEGER NOT NULL, xp_awarded INTEGER NOT NULL, completed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id,course_level));`);
+db.exec(`CREATE TABLE IF NOT EXISTS api_sessions(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS api_sessions_expiry ON api_sessions(expires_at);
+CREATE TRIGGER IF NOT EXISTS revoke_api_sessions_on_password_change AFTER UPDATE OF password_hash ON users BEGIN DELETE FROM api_sessions WHERE user_id=NEW.id; END;`);
 
 const q = (sql, ...args) => db.prepare(sql).all(...args);
 const one = (sql, ...args) => db.prepare(sql).get(...args);
@@ -73,7 +76,114 @@ const select=(name,label,value,opts)=>`<label>${label}<select name="${name}">${o
 function redirect(res,path){res.writeHead(303,{Location:path});res.end();}
 function activity(uid,type,description){run('INSERT INTO activity(user_id,type,description) VALUES(?,?,?)',uid||null,type,description);}
 function guard(req,res,role){const u=currentUser(req);if(!u){redirect(res,'/login');return null}if(role&&u.role!==role){redirect(res,u.role==='admin'?'/admin':'/dashboard');return null}return u;}
-function sendJson(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data))}
+function sendJson(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY'});res.end(JSON.stringify(data))}
+class ApiError extends Error{constructor(status,message){super(message);this.status=status;}}
+const API_SESSION_SECONDS=30*24*60*60;
+const apiTokenHash=token=>createHash('sha256').update(token).digest('hex');
+function createApiSession(userId){const token=randomBytes(32).toString('base64url'),expiresAt=Math.floor(Date.now()/1000)+API_SESSION_SECONDS;run('DELETE FROM api_sessions WHERE expires_at<=?',Math.floor(Date.now()/1000));run('INSERT INTO api_sessions(token_hash,user_id,expires_at) VALUES(?,?,?)',apiTokenHash(token),userId,expiresAt);return {token,expiresAt};}
+function apiUser(req){const match=/^Bearer\s+([A-Za-z0-9_-]+)$/.exec(req.headers.authorization||'');if(!match)return null;return one("SELECT u.id,u.full_name,u.email,u.username,u.role,u.status,u.avatar_id FROM api_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.status='active'",apiTokenHash(match[1]),Math.floor(Date.now()/1000))||null;}
+function requireApiLearner(req){const user=apiUser(req);if(!user)throw new ApiError(401,'Sign in to continue.');if(user.role!=='user')throw new ApiError(403,'Administrator accounts use the admin website.');return user;}
+function apiPublicUser(user){return {id:user.id,full_name:user.full_name,email:user.email,username:user.username,avatar_id:user.avatar_id};}
+function apiProgress(userId){
+ awardAchievements(userId);
+ const p=learnerProgress(userId),course=courseProgress(userId),rank=['Digital Rookie','Signal Scout','Scam Spotter','Cyber Sleuth','Cyber Guardian','CyberWise Champion'][Math.min(5,Math.floor((p.level-1)/2))],nextRank=['Signal Scout','Scam Spotter','Cyber Sleuth','Cyber Guardian','CyberWise Champion'][Math.min(4,Math.floor((p.level-1)/2))];
+ const recent=q('SELECT r.id,r.quiz_id,z.title,r.total,r.correct,r.percentage,r.completed_at FROM results r JOIN quizzes z ON z.id=r.quiz_id WHERE r.user_id=? ORDER BY r.completed_at DESC,r.id DESC LIMIT 20',userId);
+ const achievements=ACHIEVEMENTS.map(([key,title,description,icon])=>({key,title,description,icon,earned:p.earned.has(key)}));
+ return {summary:{xp:p.xp,level:p.level,levelXp:p.levelXp,nextLevelXp:p.nextLevelXp,rank,nextRank,attempts:p.attempts,correct:p.correct,questions:p.questions,average:p.average||0,uniqueQuizzes:p.uniqueQuizzes},course:{completedLevels:[...course.completed].sort((a,b)=>a-b),unlockedLevel:course.unlockedLevel,totalLevels:COURSE_LEVELS.length,passPercentage:COURSE_PASS_PERCENTAGE,xpPerLevel:COURSE_LEVEL_XP},recent,achievements};
+}
+async function apiJsonBody(req){
+ if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw new ApiError(415,'Send JSON data.');
+ let raw='',size=0;for await(const chunk of req){size+=chunk.length;if(size>1e6)throw new ApiError(413,'Request is too large.');raw+=chunk.toString('utf8');}
+ try{const value=JSON.parse(raw||'{}');if(!value||typeof value!=='object'||Array.isArray(value))throw new Error();return value;}catch{throw new ApiError(400,'Request body must be a JSON object.');}
+}
+function apiQuiz(id,userId,includeAnswers=false){
+ const quiz=one("SELECT id,title,description,course_level FROM quizzes WHERE id=? AND status='published'",id);if(!quiz)throw new ApiError(404,'Quiz not found.');
+ if(quiz.course_level&&userId&&quiz.course_level>courseProgress(userId).unlockedLevel)throw new ApiError(403,'Complete the previous course level first.');
+ const questions=q(`SELECT id,question,a,b,c,d${includeAnswers?',correct,explanation':''},category FROM questions WHERE quiz_id=? ORDER BY id`,id);if(!questions.length)throw new ApiError(404,'Quiz has no available questions.');
+ return {quiz,questions};
+}
+async function handleApiRequest(req,res,url){
+ const {pathname:path}=url,method=req.method;
+ let data={};if(['POST','PUT','PATCH'].includes(method))data=await apiJsonBody(req);
+ if(path==='/api/v1/auth/register'&&method==='POST'){
+  const fullName=typeof data.full_name==='string'?data.full_name.trim():'',email=typeof data.email==='string'?data.email.trim().toLowerCase():'',username=typeof data.username==='string'?data.username.trim():'',password=typeof data.password==='string'?data.password:'',confirm=typeof data.confirm==='string'?data.confirm:'';
+  if(fullName.length<2||fullName.length>80||!/^\S+@\S+\.\S+$/.test(email)||!/^[A-Za-z0-9_.-]{3,24}$/.test(username)||password.length<10||password!==confirm)throw new ApiError(400,'Enter a valid name, email, and username, and use matching passwords of at least 10 characters.');
+  if(one('SELECT id FROM users WHERE lower(email)=lower(?) OR lower(username)=lower(?)',email,username))throw new ApiError(409,'That email or username is already registered.');
+  let user;try{run('INSERT INTO users(full_name,email,username,password_hash) VALUES(?,?,?,?)',fullName,email,username,hash(password));user=one("SELECT id,full_name,email,username,role,status,avatar_id FROM users WHERE lower(email)=lower(?)",email);}catch(error){if(String(error.message).includes('UNIQUE constraint failed'))throw new ApiError(409,'That email or username is already registered.');throw error;}
+  activity(user.id,'register','Created a learner account');const session=createApiSession(user.id);sendJson(res,201,{token:session.token,expires_at:session.expiresAt,user:apiPublicUser(user)});return;
+ }
+ if(path==='/api/v1/auth/login'&&method==='POST'){
+  const identity=typeof data.identity==='string'?data.identity.trim():'',password=typeof data.password==='string'?data.password:'',user=one('SELECT * FROM users WHERE lower(email)=lower(?) OR lower(username)=lower(?)',identity,identity);
+  if(!user||user.status!=='active'||!verify(password,user.password_hash))throw new ApiError(401,'Invalid email, username, or password.');
+  if(user.role!=='user')throw new ApiError(403,'Administrator accounts use the admin website.');
+  const session=createApiSession(user.id);activity(user.id,'login','Signed in from the Android app');sendJson(res,200,{token:session.token,expires_at:session.expiresAt,user:apiPublicUser(user)});return;
+ }
+ if(path==='/api/v1/auth/demo'&&method==='POST'){
+  let user=one("SELECT * FROM users WHERE email='demo-learner@cyberwise.local'");if(!user){run("INSERT INTO users(full_name,email,username,password_hash,role,status) VALUES('Demo Learner','demo-learner@cyberwise.local','demo_learner',?,'user','active')",hash(randomBytes(32).toString('hex')));user=one("SELECT * FROM users WHERE email='demo-learner@cyberwise.local'");}
+  if(!user||user.role!=='user'||user.status!=='active')throw new ApiError(403,'Demo access is currently unavailable.');
+  const session=createApiSession(user.id);activity(user.id,'login','Started demo learner session from the Android app');sendJson(res,200,{token:session.token,expires_at:session.expiresAt,user:apiPublicUser(user)});return;
+ }
+ if(path==='/api/v1/auth/logout'&&method==='POST'){const user=requireApiLearner(req),token=/^Bearer\s+([A-Za-z0-9_-]+)$/.exec(req.headers.authorization||'')[1];run('DELETE FROM api_sessions WHERE token_hash=?',apiTokenHash(token));activity(user.id,'logout','Signed out from the Android app');sendJson(res,200,{ok:true});return;}
+ if(path.startsWith('/api/v1/auth/'))throw new ApiError(404,'API route not found.');
+ if(path==='/api/v1/scams'&&method==='GET'){sendJson(res,200,{items:q("SELECT id,title,category,description FROM scams WHERE status='published' ORDER BY category,title")});return;}
+ let match=path.match(/^\/api\/v1\/scams\/(\d+)$/);if(match&&method==='GET'){const item=one("SELECT id,title,category,description,warning_signs,prevention_tips FROM scams WHERE id=? AND status='published'",Number(match[1]));if(!item)throw new ApiError(404,'Scam guide not found.');sendJson(res,200,{item});return;}
+ if(path==='/api/v1/news'&&method==='GET'){sendJson(res,200,{items:q("SELECT id,title,description,source_name,source_url,image,publication_date FROM news WHERE status='published' ORDER BY publication_date DESC,id DESC")});return;}
+ match=path.match(/^\/api\/v1\/news\/(\d+)$/);if(match&&method==='GET'){const item=one("SELECT id,title,description,content,source_name,source_url,image,publication_date FROM news WHERE id=? AND status='published'",Number(match[1]));if(!item)throw new ApiError(404,'News article not found.');sendJson(res,200,{item});return;}
+
+ const user=requireApiLearner(req);
+ if(path==='/api/v1/me'&&method==='GET'){sendJson(res,200,{user:apiPublicUser(user)});return;}
+ if(path==='/api/v1/dashboard'&&method==='GET'){
+  const progress=apiProgress(user.id),last=one('SELECT r.id,r.quiz_id,z.title,r.total,r.correct,r.percentage,r.completed_at FROM results r JOIN quizzes z ON z.id=r.quiz_id WHERE r.user_id=? ORDER BY r.completed_at DESC,r.id DESC LIMIT 1',user.id),counts={guides:one("SELECT count(*) n FROM scams WHERE status='published'").n,news:one("SELECT count(*) n FROM news WHERE status='published'").n,quizzes:one("SELECT count(*) n FROM quizzes z WHERE z.status='published' AND EXISTS(SELECT 1 FROM questions q WHERE q.quiz_id=z.id)").n};
+  sendJson(res,200,{user:apiPublicUser(user),progress:progress.summary,course:progress.course,lastResult:last,counts});return;
+ }
+ if(path==='/api/v1/courses'&&method==='GET'){
+  const progress=courseProgress(user.id),levels=q("SELECT z.id,z.title,z.description,z.course_level,count(questions.id) question_count FROM quizzes z LEFT JOIN questions ON questions.quiz_id=z.id WHERE z.status='published' AND z.course_level IS NOT NULL GROUP BY z.id ORDER BY z.course_level").map(item=>({...item,completed:progress.completed.has(item.course_level),unlocked:item.course_level<=progress.unlockedLevel}));
+  const practice=q("SELECT z.id,z.title,z.description,count(questions.id) question_count FROM quizzes z JOIN questions ON questions.quiz_id=z.id WHERE z.status='published' AND z.course_level IS NULL GROUP BY z.id ORDER BY z.id");
+  sendJson(res,200,{levels,practice,completedLevels:[...progress.completed],unlockedLevel:progress.unlockedLevel,totalLevels:COURSE_LEVELS.length,passPercentage:COURSE_PASS_PERCENTAGE,xpPerLevel:COURSE_LEVEL_XP});return;
+ }
+ match=path.match(/^\/api\/v1\/quizzes\/(\d+)$/);if(match&&method==='GET'){const {quiz,questions}=apiQuiz(Number(match[1]),user.id);sendJson(res,200,{quiz,questions:questions.map(({id,question,a,b,c,d,category})=>({id,question,choices:{A:a,B:b,C:c,D:d},category}))});return;}
+ match=path.match(/^\/api\/v1\/quizzes\/(\d+)\/submit$/);if(match&&method==='POST'){
+  const id=Number(match[1]),{quiz,questions}=apiQuiz(id,user.id,true),answers=data.answers;
+  if(!answers||typeof answers!=='object'||Array.isArray(answers)||questions.some(question=>!['A','B','C','D'].includes(answers[String(question.id)])))throw new ApiError(400,'Answer every question before submitting.');
+  const correct=questions.filter(question=>answers[String(question.id)]===question.correct).length,percentage=Math.round(correct/questions.length*100),previousLevel=learnerProgress(user.id).level;let xpEarned=quiz.course_level?0:correct*XP_PER_CORRECT_ANSWER,newlyCompleted=false;
+  db.exec('BEGIN');try{run('INSERT INTO results(user_id,quiz_id,total,correct,percentage) VALUES(?,?,?,?,?)',user.id,id,questions.length,correct,percentage);if(quiz.course_level&&percentage>=COURSE_PASS_PERCENTAGE){newlyCompleted=run('INSERT OR IGNORE INTO user_course_levels(user_id,course_level,xp_awarded) VALUES(?,?,?)',user.id,quiz.course_level,COURSE_LEVEL_XP).changes>0;xpEarned=newlyCompleted?COURSE_LEVEL_XP:0;}db.exec('COMMIT');}catch(error){db.exec('ROLLBACK');throw error;}
+  activity(user.id,'quiz',`Completed ${quiz.title}: ${correct}/${questions.length}`);awardAchievements(user.id);const progress=apiProgress(user.id);
+  const review=questions.map(question=>{const selected=answers[String(question.id)],answer=question[selected.toLowerCase()];return {question_id:question.id,question:question.question,selected,selected_text:answer,correct_answer:question.correct,correct_text:question[question.correct.toLowerCase()],is_correct:selected===question.correct,explanation:question.explanation||'Review the question and look for the evidence that supports the best answer.'};});
+  sendJson(res,200,{quiz:{id:quiz.id,title:quiz.title,course_level:quiz.course_level},total:questions.length,correct,percentage,xp_earned:xpEarned,level_cleared:Boolean(quiz.course_level&&percentage>=COURSE_PASS_PERCENTAGE),newly_completed:newlyCompleted,unlocked_level:progress.course.unlockedLevel,review});return;
+ }
+ if(path==='/api/v1/progress'&&method==='GET'){sendJson(res,200,apiProgress(user.id));return;}
+ if(path==='/api/v1/profile'&&method==='GET'){
+  const progress=learnerProgress(user.id),avatars=PROFILE_AVATARS.map(([id,name,requiredLevel])=>({id,name,required_level:requiredLevel,unlocked:requiredLevel<=progress.level,image:`/avatar-${String(PROFILE_AVATARS.findIndex(([key])=>key===id)+1).padStart(2,'0')}.png`}));
+  sendJson(res,200,{user:apiPublicUser(user),avatars,level:progress.level});return;
+ }
+ if(path==='/api/v1/profile'&&method==='PATCH'){
+  const fullName=data.full_name===undefined?user.full_name:(typeof data.full_name==='string'?data.full_name.trim():''),username=data.username===undefined?user.username:(typeof data.username==='string'?data.username.trim():'');
+  if(fullName.length<2||fullName.length>80)throw new ApiError(400,'Name must be between 2 and 80 characters.');
+  if(!/^[A-Za-z0-9_.-]{3,24}$/.test(username))throw new ApiError(400,'Username must be 3–24 letters, numbers, dots, dashes, or underscores.');
+  if(one('SELECT id FROM users WHERE lower(username)=lower(?) AND id<>?',username,user.id))throw new ApiError(409,'That username is already taken.');
+  run('UPDATE users SET full_name=?,username=? WHERE id=?',fullName,username,user.id);activity(user.id,'profile','Updated learner profile');sendJson(res,200,{user:apiPublicUser(one('SELECT id,full_name,email,username,role,status,avatar_id FROM users WHERE id=?',user.id))});return;
+ }
+ if(path==='/api/v1/profile/avatar'&&method==='POST'){
+  const avatar=PROFILE_AVATARS.find(([id])=>id===data.avatar_id),progress=learnerProgress(user.id);
+  if(!avatar)throw new ApiError(400,'Choose an available avatar.');
+  if(avatar[2]>progress.level)throw new ApiError(403,`Reach Level ${avatar[2]} to unlock ${avatar[1]}.`);
+  run('UPDATE users SET avatar_id=? WHERE id=?',avatar[0],user.id);activity(user.id,'profile','Changed profile avatar');sendJson(res,200,{user:apiPublicUser(one('SELECT id,full_name,email,username,role,status,avatar_id FROM users WHERE id=?',user.id))});return;
+ }
+ if(path==='/api/v1/profile/password'&&method==='POST'){
+  const account=one('SELECT password_hash FROM users WHERE id=?',user.id),current=typeof data.current_password==='string'?data.current_password:'',next=typeof data.new_password==='string'?data.new_password:'',confirm=typeof data.confirm_password==='string'?data.confirm_password:'';
+  if(!verify(current,account.password_hash))throw new ApiError(400,'Current password is incorrect.');
+  if(next.length<10)throw new ApiError(400,'New password must be at least 10 characters.');
+  if(next!==confirm)throw new ApiError(400,'New passwords do not match.');
+  if(verify(next,account.password_hash))throw new ApiError(400,'Choose a password different from your current one.');
+  run('UPDATE users SET password_hash=? WHERE id=?',hash(next),user.id);run('DELETE FROM api_sessions WHERE user_id=?',user.id);activity(user.id,'profile','Changed account password');sendJson(res,200,{ok:true,signed_out:true});return;
+ }
+ if(path==='/api/v1/pvp'&&method==='GET'){
+  const standings=q("SELECT u.id,u.username,count(m.id) wins FROM users u JOIN pvp_matches m ON m.winner_id=u.id AND m.status='completed' WHERE u.role='user' AND u.status='active' GROUP BY u.id ORDER BY wins DESC,u.username COLLATE NOCASE"),ownIndex=standings.findIndex(item=>item.id===user.id);
+  const rows=standings.slice(0,10).map((item,index)=>({rank:index?standings.slice(0,index+1).filter(other=>other.wins>=item.wins).length:1,username:item.username,wins:item.wins,is_you:item.id===user.id}));
+  sendJson(res,200,{available:false,leaderboard:rows,my_rank:ownIndex<0?null:ownIndex+1});return;
+ }
+ throw new ApiError(404,'API route not found.');
+}
 async function body(req){let raw='';for await(const c of req)raw+=c;if(raw.length>1e6)throw Error('Request too large');return Object.fromEntries(new URLSearchParams(raw));}
 function csrfOk(req,data){return Boolean(req._csrf && data.csrf && data.csrf===req._csrf)}
 function send(res,status,html,req){const headers={'Content-Type':'text/html; charset=utf-8','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'strict-origin-when-cross-origin','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: https: data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'"};if(req?._csrf)headers['Set-Cookie']=`cw_csrf=${req._csrf}; SameSite=Lax; Path=/; Max-Age=86400${process.env.NODE_ENV==='production'?'; Secure':''}`;res.writeHead(status,headers);res.end(html)}
@@ -199,7 +309,9 @@ function publicNewsV2(){
  const items=q("SELECT * FROM news WHERE status='published' ORDER BY publication_date DESC,id DESC"),lead=items[0],rest=items.slice(1);
  return `<section class="content-heading news-heading"><div><p class="eyebrow">CYBERCRIME BRIEFING</p><h1>Signal over noise.</h1><p>Useful updates on online crime and digital safety, with sources you can verify.</p></div><div class="heading-note"><b>${items.length}</b><span>published briefing${items.length===1?'':'s'}</span></div></section>${lead?`<article class="featured-story"><div class="featured-copy"><p class="eyebrow">LATEST BRIEFING · ${esc(lead.publication_date)}</p><h2><a href="/news/${lead.id}">${esc(lead.title)}</a></h2><p>${esc(lead.description)}</p><div class="featured-meta"><span>Reporting from <b>${esc(lead.source_name)}</b></span><a class="button small" href="/news/${lead.id}">Read briefing </a></div></div><div class="featured-art">${lead.image?`<img src="${esc(lead.image)}" alt="" loading="lazy">`:'<span class="news-glyph">CW<span> / SIGNAL</span></span>'}</div></article>`:'<section class="empty-state"><span class="topic-icon">◷</span><h2>No briefings published yet</h2><p>Check back when the editorial team adds a new story.</p></section>'}<section class="section news-feed"><div class="section-head"><div><p class="eyebrow">THE NEWS DESK</p><h2>Recent coverage</h2></div><span class="path-meta">${rest.length} more ${rest.length===1?'story':'stories'}</span></div><div class="news-list">${rest.map((x,i)=>`<article class="news-row"><span class="news-index">${String(i+2).padStart(2,'0')}</span><div class="news-row-main"><p class="eyebrow">${esc(x.source_name)} · ${esc(x.publication_date)}</p><h3><a href="/news/${x.id}">${esc(x.title)}</a></h3><p>${esc(x.description)}</p></div><a class="news-open" href="/news/${x.id}" aria-label="Read ${esc(x.title)}">Read</a></article>`).join('')|| (lead?'':'')}</div></section>`;
 }
-function main(){const server=http.createServer(async(req,res)=>{try{const cm=(req.headers.cookie||'').match(/(?:^|; )cw_csrf=([^;]+)/);req._csrf=cm?cm[1]:randomBytes(20).toString('hex');res.setHeader('Set-Cookie',`cw_csrf=${req._csrf}; SameSite=Lax; Path=/; Max-Age=86400${process.env.NODE_ENV==='production'?'; Secure':''}`);const url=new URL(req.url,`http://${req.headers.host||'localhost'}`),path=url.pathname;req.user=currentUser(req);let data={};if(req.method==='POST'){data=await body(req);if(!csrfOk(req,data)){if(/^\/quiz\/\d+\/answer-check$/.test(path)||path==='/quiz/speech'){sendJson(res,403,{error:'Your session check expired. Reload the quiz and try again.'});return;}send(res,403,layout(req,'Security check','<section class="section"><h1>Request expired</h1><p>Please return and try again.</p></section>'));return;}}
+function main(){const server=http.createServer(async(req,res)=>{
+if(req.url&&new URL(req.url,`http://${req.headers.host||'localhost'}`).pathname.startsWith('/api/v1/')){const apiUrl=new URL(req.url,`http://${req.headers.host||'localhost'}`);try{await handleApiRequest(req,res,apiUrl);}catch(error){if(error instanceof ApiError){sendJson(res,error.status,{error:error.message});}else{console.error('Android API request failed:',error);sendJson(res,500,{error:'The request could not be completed.'});}}return;}
+try{const cm=(req.headers.cookie||'').match(/(?:^|; )cw_csrf=([^;]+)/);req._csrf=cm?cm[1]:randomBytes(20).toString('hex');res.setHeader('Set-Cookie',`cw_csrf=${req._csrf}; SameSite=Lax; Path=/; Max-Age=86400${process.env.NODE_ENV==='production'?'; Secure':''}`);const url=new URL(req.url,`http://${req.headers.host||'localhost'}`),path=url.pathname;req.user=currentUser(req);let data={};if(req.method==='POST'){data=await body(req);if(!csrfOk(req,data)){if(/^\/quiz\/\d+\/answer-check$/.test(path)||path==='/quiz/speech'){sendJson(res,403,{error:'Your session check expired. Reload the quiz and try again.'});return;}send(res,403,layout(req,'Security check','<section class="section"><h1>Request expired</h1><p>Please return and try again.</p></section>'));return;}}
 if(path==='/style.css'){res.writeHead(200,{'Content-Type':'text/css; charset=utf-8'});res.end(readFileSync(join(process.cwd(),'public','style.css')));return;}
 if(path==='/profile-avatar-sheet.jpeg'){res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=86400'});res.end(readFileSync(join(process.cwd(),'public','profile-avatar-sheet.jpeg')));return;}
 if(/^\/achievement-(first-steps|sharp-eye|perfect-signal|practice-pro|knowledge-collector|rising-star|quiz-marathon|topic-explorer|steady-signal|cyberwise-champion)\.(png|jpeg|svg)$/.test(path)){const type=path.endsWith('.png')?'image/png':path.endsWith('.svg')?'image/svg+xml':'image/jpeg';res.writeHead(200,{'Content-Type':type,'Cache-Control':'public, max-age=86400'});res.end(readFileSync(join(process.cwd(),'public',path.slice(1))));return;}

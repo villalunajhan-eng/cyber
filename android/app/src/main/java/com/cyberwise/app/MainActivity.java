@@ -1,0 +1,1002 @@
+package com.cyberwise.app;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.InputType;
+import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class MainActivity extends Activity {
+    private static final String PREFERENCES = "cyberwise_session";
+    private static final String TOKEN_KEY = "api_token";
+    private static final int INK = Color.rgb(20, 32, 54);
+    private static final int MUTED = Color.rgb(93, 106, 125);
+    private static final int BACKGROUND = Color.rgb(244, 247, 242);
+    private static final int TEAL = Color.rgb(0, 143, 126);
+    private static final int BORDER = Color.rgb(222, 230, 222);
+    private static final ExecutorService IMAGE_EXECUTOR = Executors.newSingleThreadExecutor();
+
+    private SharedPreferences preferences;
+    private String token;
+    private JSONObject currentUser;
+    private LinearLayout root;
+    private LinearLayout content;
+    private int currentTab = -1;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().setStatusBarColor(INK);
+        getWindow().setNavigationBarColor(INK);
+        preferences = getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
+        token = preferences.getString(TOKEN_KEY, null);
+        if (token == null || token.isEmpty()) {
+            showLogin(null);
+        } else {
+            loadHome();
+        }
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private TextView label(String value, float size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+        view.setTextColor(color);
+        if (bold) {
+            view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        }
+        view.setIncludeFontPadding(true);
+        return view;
+    }
+
+    private LinearLayout column() {
+        LinearLayout view = new LinearLayout(this);
+        view.setOrientation(LinearLayout.VERTICAL);
+        return view;
+    }
+
+    private GradientDrawable shape(int color, int radius, int strokeColor) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radius));
+        if (strokeColor != Color.TRANSPARENT) {
+            drawable.setStroke(dp(1), strokeColor);
+        }
+        return drawable;
+    }
+
+    private LinearLayout startScreen(String title, int tab, boolean showNavigation) {
+        currentTab = tab;
+        root = column();
+        root.setBackgroundColor(BACKGROUND);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(20), dp(12), dp(20), dp(12));
+        header.setBackgroundColor(INK);
+        TextView brand = label("CYBERWISE", 18, Color.WHITE, true);
+        brand.setLetterSpacing(0.08f);
+        header.addView(brand, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (token != null && !token.isEmpty()) {
+            TextView account = label("ACCOUNT", 11, Color.rgb(140, 230, 215), true);
+            account.setGravity(Gravity.CENTER);
+            account.setPadding(dp(10), dp(8), dp(10), dp(8));
+            account.setOnClickListener(view -> showProfile());
+            header.addView(account);
+        }
+        root.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView heading = label(title, 23, INK, true);
+        heading.setPadding(dp(20), dp(18), dp(20), dp(8));
+        root.addView(heading);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        content = column();
+        content.setPadding(dp(20), dp(6), dp(20), dp(22));
+        scroll.addView(content, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        if (showNavigation && token != null && !token.isEmpty()) {
+            addBottomNavigation();
+        }
+        setContentView(root);
+        return content;
+    }
+
+    private void addBottomNavigation() {
+        String[] names = {"Home", "Learn", "Guides", "News", "Progress", "Profile"};
+        Runnable[] actions = {
+                this::loadHome, this::showCourses, this::showScams,
+                this::showNews, this::showProgress, this::showProfile
+        };
+        LinearLayout navigation = new LinearLayout(this);
+        navigation.setGravity(Gravity.CENTER);
+        navigation.setBackgroundColor(Color.WHITE);
+        navigation.setPadding(dp(2), dp(5), dp(2), dp(5));
+        for (int i = 0; i < names.length; i++) {
+            final int index = i;
+            TextView item = label(names[i], 10, currentTab == i ? TEAL : MUTED, currentTab == i);
+            item.setGravity(Gravity.CENTER);
+            item.setPadding(dp(1), dp(10), dp(1), dp(10));
+            item.setOnClickListener(view -> actions[index].run());
+            navigation.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        }
+        root.addView(navigation, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void addText(LinearLayout parent, String value, float size, int color, boolean bold) {
+        TextView view = label(value, size, color, bold);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(8);
+        parent.addView(view, params);
+    }
+
+    private void addSpace(LinearLayout parent, int height) {
+        View space = new View(this);
+        parent.addView(space, new LinearLayout.LayoutParams(1, dp(height)));
+    }
+
+    private LinearLayout addCard(LinearLayout parent) {
+        LinearLayout card = column();
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        card.setBackground(shape(Color.WHITE, 18, BORDER));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(12);
+        parent.addView(card, params);
+        return card;
+    }
+
+    private EditText addField(LinearLayout parent, String hint, boolean password) {
+        EditText field = new EditText(this);
+        field.setSingleLine(true);
+        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        field.setTextColor(INK);
+        field.setHintTextColor(MUTED);
+        field.setHint(hint);
+        field.setPadding(dp(13), dp(10), dp(13), dp(10));
+        field.setBackground(shape(Color.WHITE, 12, BORDER));
+        if (password) {
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        } else {
+            field.setInputType(InputType.TYPE_CLASS_TEXT);
+        }
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(10);
+        parent.addView(field, params);
+        return field;
+    }
+
+    private Button addButton(LinearLayout parent, String title, boolean primary, Runnable action) {
+        Button button = new Button(this);
+        button.setText(title);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        button.setTextColor(primary ? Color.WHITE : INK);
+        button.setAllCaps(false);
+        button.setMinHeight(dp(46));
+        button.setBackground(shape(primary ? TEAL : Color.WHITE, 14, primary ? TEAL : BORDER));
+        button.setOnClickListener(view -> action.run());
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(10);
+        parent.addView(button, params);
+        return button;
+    }
+
+    private void addLink(LinearLayout parent, String title, Runnable action) {
+        TextView link = label(title, 14, TEAL, true);
+        link.setGravity(Gravity.CENTER);
+        link.setPadding(dp(8), dp(10), dp(8), dp(10));
+        link.setOnClickListener(view -> action.run());
+        parent.addView(link);
+    }
+
+    private void showMessage(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    private void request(String method, String path, JSONObject payload, boolean authenticated,
+                         ApiClient.Callback callback) {
+        ApiClient.request(method, path, payload, authenticated ? token : null, (status, body, error) ->
+                runOnUiThread(() -> {
+                    if (isFinishing()) {
+                        return;
+                    }
+                    if (error != null) {
+                        callback.onComplete(0, body, "Could not connect to CyberWise. Check your internet connection.");
+                        return;
+                    }
+                    if (status == 401 && authenticated) {
+                        clearSession();
+                        showLogin("Your session expired. Please sign in again.");
+                        return;
+                    }
+                    if (status < 200 || status >= 300) {
+                        callback.onComplete(status, body, body.optString("error", "The request could not be completed."));
+                        return;
+                    }
+                    callback.onComplete(status, body, null);
+                }));
+    }
+
+    private interface ApiResult {
+        void onComplete(int status, JSONObject body, String error);
+    }
+
+    private void clearSession() {
+        token = null;
+        currentUser = null;
+        preferences.edit().remove(TOKEN_KEY).apply();
+    }
+
+    private void beginLoading(String title, int tab) {
+        LinearLayout page = startScreen(title, tab, token != null);
+        addText(page, "Loading your learning space…", 15, MUTED, false);
+    }
+
+    private void showLogin(String notice) {
+        LinearLayout page = startScreen("Sign in", -1, false);
+        addText(page, "Learn safer. Stay alert.", 27, INK, true);
+        addText(page, "Sign in to continue your CyberWise learning journey.", 15, MUTED, false);
+        LinearLayout card = addCard(page);
+        EditText identity = addField(card, "Email or username", false);
+        EditText password = addField(card, "Password", true);
+        if (notice != null) {
+            addText(card, notice, 13, TEAL, true);
+        }
+        addButton(card, "Sign in", true, () -> {
+            JSONObject payload = new JSONObject();
+            try {
+                payload.put("identity", identity.getText().toString().trim());
+                payload.put("password", password.getText().toString());
+            } catch (JSONException exception) {
+                showMessage("Could not prepare sign-in details.");
+                return;
+            }
+            request("POST", "/api/v1/auth/login", payload, false, (status, response, error) -> {
+                if (error != null) {
+                    showMessage(error);
+                    return;
+                }
+                acceptSession(response);
+            });
+        });
+        addButton(card, "Create an account", false, this::showRegistration);
+        addButton(card, "Try demo learner", false, this::startDemoSession);
+        addText(page, "Your account is managed securely by the CyberWise service.", 12, MUTED, false);
+    }
+
+    private void showRegistration() {
+        LinearLayout page = startScreen("Create account", -1, false);
+        addText(page, "Start learning with CyberWise.", 25, INK, true);
+        LinearLayout card = addCard(page);
+        EditText fullName = addField(card, "Full name", false);
+        EditText email = addField(card, "Email address", false);
+        email.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        EditText username = addField(card, "Username (3–24 letters, numbers, . _ -)", false);
+        EditText password = addField(card, "Password (at least 10 characters)", true);
+        EditText confirm = addField(card, "Confirm password", true);
+        addButton(card, "Create account", true, () -> {
+            JSONObject payload = new JSONObject();
+            try {
+                payload.put("full_name", fullName.getText().toString().trim());
+                payload.put("email", email.getText().toString().trim());
+                payload.put("username", username.getText().toString().trim());
+                payload.put("password", password.getText().toString());
+                payload.put("confirm", confirm.getText().toString());
+            } catch (JSONException exception) {
+                showMessage("Could not prepare account details.");
+                return;
+            }
+            request("POST", "/api/v1/auth/register", payload, false, (status, response, error) -> {
+                if (error != null) {
+                    showMessage(error);
+                    return;
+                }
+                acceptSession(response);
+            });
+        });
+        addLink(page, "Already have an account? Sign in", () -> showLogin(null));
+    }
+
+    private void startDemoSession() {
+        request("POST", "/api/v1/auth/demo", new JSONObject(), false, (status, response, error) -> {
+            if (error != null) {
+                showMessage(error);
+                return;
+            }
+            acceptSession(response);
+        });
+    }
+
+    private void acceptSession(JSONObject response) {
+        token = response.optString("token", "");
+        currentUser = response.optJSONObject("user");
+        if (token.isEmpty() || currentUser == null) {
+            clearSession();
+            showMessage("The server returned an invalid sign-in response.");
+            showLogin(null);
+            return;
+        }
+        preferences.edit().putString(TOKEN_KEY, token).apply();
+        loadHome();
+    }
+
+    private void loadHome() {
+        beginLoading("Home", 0);
+        request("GET", "/api/v1/dashboard", null, true, (status, response, error) -> {
+            if (error != null) {
+                showMessage(error);
+                return;
+            }
+            currentUser = response.optJSONObject("user");
+            renderHome(response);
+        });
+    }
+
+    private void renderHome(JSONObject response) {
+        JSONObject progress = response.optJSONObject("progress");
+        JSONObject course = response.optJSONObject("course");
+        JSONObject counts = response.optJSONObject("counts");
+        LinearLayout page = startScreen("Home", 0, true);
+        String name = currentUser == null ? "Learner" : currentUser.optString("full_name", "Learner").split("\\s+")[0];
+        addText(page, "Welcome back, " + name, 25, INK, true);
+        addText(page, "Build confidence with practical lessons on safer online choices.", 15, MUTED, false);
+
+        LinearLayout stats = addCard(page);
+        addText(stats, "YOUR LEARNING LEVEL", 11, TEAL, true);
+        addText(stats, "Level " + progress.optInt("level", 1) + " · " + progress.optInt("xp", 0) + " XP", 22, INK, true);
+        addText(stats, progress.optInt("attempts", 0) + " quizzes · " + progress.optInt("average", 0) + "% average", 14, MUTED, false);
+        JSONArray completedLevels = course.optJSONArray("completedLevels");
+        addText(stats, (completedLevels == null ? 0 : completedLevels.length()) + " of "
+                + course.optInt("totalLevels", 11) + " course levels cleared", 13, MUTED, false);
+
+        LinearLayout quick = addCard(page);
+        addText(quick, "Choose your next step", 18, INK, true);
+        addButton(quick, "Continue course · " + course.optInt("unlockedLevel", 1) + " unlocked", true, this::showCourses);
+        addButton(quick, "Browse scam safety guides · " + counts.optInt("guides", 0), false, this::showScams);
+        addButton(quick, "Read cybercrime news · " + counts.optInt("news", 0), false, this::showNews);
+        addButton(quick, "View progress and achievements", false, this::showProgress);
+
+        JSONObject last = response.optJSONObject("lastResult");
+        if (last != null) {
+            LinearLayout recent = addCard(page);
+            addText(recent, "RECENT QUIZ", 11, TEAL, true);
+            addText(recent, last.optString("title", "Quiz"), 17, INK, true);
+            addText(recent, last.optInt("correct", 0) + "/" + last.optInt("total", 0)
+                    + " correct · " + Math.round(last.optDouble("percentage", 0)) + "%", 14, MUTED, false);
+        }
+
+        LinearLayout challenge = addCard(page);
+        addText(challenge, "Challenge arena", 18, INK, true);
+        addText(challenge, "Solo quizzes are ready. Player-vs-player matches are still coming soon.", 14, MUTED, false);
+        addButton(challenge, "View challenge status", false, this::showPvp);
+    }
+
+    private void showCourses() {
+        beginLoading("Courses and quizzes", 1);
+        request("GET", "/api/v1/courses", null, true, (status, response, error) -> {
+            if (error != null) {
+                showMessage(error);
+                return;
+            }
+            LinearLayout page = startScreen("Courses and quizzes", 1, true);
+            addText(page, "Cybercrime learning path", 22, INK, true);
+            addText(page, "Score at least " + response.optInt("passPercentage", 80)
+                    + "% to clear a level and unlock the next one.", 14, MUTED, false);
+            JSONArray levels = response.optJSONArray("levels");
+            if (levels != null) {
+                for (int i = 0; i < levels.length(); i++) {
+                    JSONObject level = levels.optJSONObject(i);
+                    if (level == null) {
+                        continue;
+                    }
+                    LinearLayout card = addCard(page);
+                    int number = level.optInt("course_level", 1);
+                    String title = level.optString("title", "Course level").replaceFirst("^Level \\d+:\\s*", "");
+                    addText(card, String.format("LEVEL %02d · %s", number,
+                            level.optBoolean("completed") ? "CLEARED" : level.optBoolean("unlocked") ? "READY" : "LOCKED"),
+                            11, level.optBoolean("unlocked") ? TEAL : MUTED, true);
+                    addText(card, title, 18, INK, true);
+                    addText(card, level.optString("description", ""), 14, MUTED, false);
+                    addText(card, level.optInt("question_count", 0) + " questions · "
+                            + response.optInt("xpPerLevel", 100) + " XP for first pass", 12, MUTED, false);
+                    if (level.optBoolean("unlocked")) {
+                        final int quizId = level.optInt("id");
+                        addButton(card, level.optBoolean("completed") ? "Replay level" : "Start level",
+                                true, () -> showQuiz(quizId));
+                    } else {
+                        addText(card, "Clear Level " + (number - 1) + " first.", 13, MUTED, true);
+                    }
+                }
+            }
+            JSONArray practice = response.optJSONArray("practice");
+            if (practice != null && practice.length() > 0) {
+                addText(page, "Extra practice", 21, INK, true);
+                for (int i = 0; i < practice.length(); i++) {
+                    JSONObject quiz = practice.optJSONObject(i);
+                    if (quiz == null) {
+                        continue;
+                    }
+                    LinearLayout card = addCard(page);
+                    addText(card, quiz.optString("title", "Practice quiz"), 18, INK, true);
+                    addText(card, quiz.optString("description", ""), 14, MUTED, false);
+                    addText(card, quiz.optInt("question_count", 0) + " questions", 12, MUTED, false);
+                    final int quizId = quiz.optInt("id");
+                    addButton(card, "Start practice", true, () -> showQuiz(quizId));
+                }
+            }
+        });
+    }
+
+    private void showQuiz(int quizId) {
+        beginLoading("Quiz", 1);
+        request("GET", "/api/v1/quizzes/" + quizId, null, true, (status, response, error) -> {
+            if (error != null) {
+                showMessage(error);
+                showCourses();
+                return;
+            }
+            renderQuiz(quizId, response);
+        });
+    }
+
+    private void renderQuiz(int quizId, JSONObject response) {
+        JSONObject quiz = response.optJSONObject("quiz");
+        JSONArray questions = response.optJSONArray("questions");
+        LinearLayout page = startScreen("Knowledge check", 1, true);
+        if (quiz == null || questions == null) {
+            addText(page, "This quiz is unavailable right now.", 15, MUTED, false);
+            return;
+        }
+        addText(page, quiz.optString("title", "Quiz"), 22, INK, true);
+        addText(page, quiz.optString("description", ""), 14, MUTED, false);
+
+        Map<Integer, RadioGroup> answerGroups = new HashMap<>();
+        for (int i = 0; i < questions.length(); i++) {
+            JSONObject question = questions.optJSONObject(i);
+            if (question == null) {
+                continue;
+            }
+            LinearLayout card = addCard(page);
+            addText(card, (i + 1) + ". " + question.optString("question", ""), 17, INK, true);
+            RadioGroup choices = new RadioGroup(this);
+            choices.setOrientation(RadioGroup.VERTICAL);
+            JSONObject options = question.optJSONObject("choices");
+            for (String letter : new String[]{"A", "B", "C", "D"}) {
+                RadioButton choice = new RadioButton(this);
+                choice.setId(View.generateViewId());
+                choice.setTag(letter);
+                choice.setText(letter + ". " + (options == null ? "" : options.optString(letter, "")));
+                choice.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                choice.setTextColor(INK);
+                choices.addView(choice);
+            }
+            card.addView(choices);
+            answerGroups.put(question.optInt("id"), choices);
+        }
+
+        addButton(page, "Submit answers", true, () -> {
+            JSONObject answers = new JSONObject();
+            try {
+                for (Map.Entry<Integer, RadioGroup> entry : answerGroups.entrySet()) {
+                    RadioGroup group = entry.getValue();
+                    int checkedId = group.getCheckedRadioButtonId();
+                    if (checkedId == -1) {
+                        showMessage("Answer every question before submitting.");
+                        return;
+                    }
+                    RadioButton selected = group.findViewById(checkedId);
+                    answers.put(String.valueOf(entry.getKey()), String.valueOf(selected.getTag()));
+                }
+            } catch (JSONException exception) {
+                showMessage("Could not prepare your answers.");
+                return;
+            }
+            JSONObject payload = new JSONObject();
+            try {
+                payload.put("answers", answers);
+            } catch (JSONException exception) {
+                showMessage("Could not prepare your answers.");
+                return;
+            }
+            submitQuiz(quizId, payload);
+        });
+    }
+
+    private void submitQuiz(int quizId, JSONObject payload) {
+        request("POST", "/api/v1/quizzes/" + quizId + "/submit", payload, true, (status, response, error) -> {
+            if (error != null) {
+                showMessage(error);
+                return;
+            }
+            renderQuizResult(response);
+        });
+    }
+
+    private void renderQuizResult(JSONObject response) {
+        JSONObject quiz = response.optJSONObject("quiz");
+        LinearLayout page = startScreen("Quiz results", 1, true);
+        addText(page, response.optInt("percentage", 0) + "%", 38, TEAL, true);
+        addText(page, quiz == null ? "Quiz complete" : quiz.optString("title", "Quiz complete"), 20, INK, true);
+        addText(page, response.optInt("correct", 0) + " of " + response.optInt("total", 0)
+                + " answers correct · +" + response.optInt("xp_earned", 0) + " XP", 15, MUTED, false);
+        int courseLevel = quiz == null ? 0 : quiz.optInt("course_level", 0);
+        if (courseLevel > 0) {
+            addText(page, response.optBoolean("level_cleared") ? "Level cleared!" : "Score "
+                    + response.optInt("percentage", 0) + "% to clear this level.", 14, TEAL, true);
+        }
+        JSONArray review = response.optJSONArray("review");
+        if (review != null) {
+            for (int i = 0; i < review.length(); i++) {
+                JSONObject answer = review.optJSONObject(i);
+                if (answer == null) {
+                    continue;
+                }
+                LinearLayout card = addCard(page);
+                boolean correct = answer.optBoolean("is_correct");
+                addText(card, correct ? "CORRECT" : "REVIEW", 11, correct ? TEAL : Color.rgb(174, 76, 63), true);
+                addText(card, answer.optString("question", ""), 16, INK, true);
+                addText(card, "Your answer: " + answer.optString("selected", "") + ". "
+                        + answer.optString("selected_text", ""), 14, MUTED, false);
+                if (!correct) {
+                    addText(card, "Best answer: " + answer.optString("correct_answer", "") + ". "
+                            + answer.optString("correct_text", ""), 14, TEAL, true);
+                }
+                addText(card, answer.optString("explanation", ""), 14, MUTED, false);
+            }
+        }
+        addButton(page, "Continue learning", true, this::showCourses);
+    }
+
+    private void showScams() {
+        beginLoading("Scam safety guides", 2);
+        request("GET", "/api/v1/scams", null, false, (status, response, error) -> {
+            if (error != null) {
+                showMessage(error);
+                return;
+            }
+            LinearLayout page = startScreen("Scam safety guides", 2, true);
+            addText(page, "Recognize the pattern.", 22, INK, true);
+            addText(page, "Explore common tactics and safer next steps.", 14, MUTED, false);
+            JSONArray items = response.optJSONArray("items");
+            if (items == null || items.length() == 0) {
+                addText(page, "No guides have been published yet.", 14, MUTED, false);
+                return;
+            }
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item == null) {
+                    continue;
+                }
+                LinearLayout card = addCard(page);
+                addText(card, item.optString("category", "Guide").toUpperCase(), 11, TEAL, true);
+                addText(card, item.optString("title", ""), 18, INK, true);
+                addText(card, item.optString("description", ""), 14, MUTED, false);
+                final int id = item.optInt("id");
+                addButton(card, "Read guide", false, () -> showScamDetail(id));
+            }
+        });
+    }
+
+    private void showScamDetail(int id) {
+        beginLoading("Scam guide", 2);
+        request("GET", "/api/v1/scams/" + id, null, false, (status, response, error) -> {
+            if (error != null) {
+                showMessage(error);
+                return;
+            }
+            JSONObject item = response.optJSONObject("item");
+            LinearLayout page = startScreen("Scam guide", 2, true);
+            if (item == null) {
+                addText(page, "This guide is unavailable.", 14, MUTED, false);
+                return;
+            }
+            addText(page, item.optString("category", "Guide").toUpperCase(), 11, TEAL, true);
+            addText(page, item.optString("title", ""), 24, INK, true);
+            addText(page, item.optString("description", ""), 16, MUTED, false);
+            addSection(page, "Warning signs", item.optString("warning_signs", ""));
+            addSection(page, "How to protect yourself", item.optString("prevention_tips", ""));
+            addButton(page, "Back to guides", false, this::showScams);
+        });
+    }
+
+    private void addSection(LinearLayout parent, String title, String body) {
+        LinearLayout card = addCard(parent);
+        addText(card, title, 18, INK, true);
+        addText(card, body, 15, MUTED, false);
+    }
+
+    private void showNews() {
+        beginLoading("Cybercrime news", 3);
+        request("GET", "/api/v1/news", null, false, (status, response, error) -> {
+            if (error != null) {
+                showMessage(error);
+                return;
+            }
+            LinearLayout page = startScreen("Cybercrime news", 3, true);
+            addText(page, "Signal over noise.", 22, INK, true);
+            addText(page, "Briefings from identified sources, managed by your CyberWise team.", 14, MUTED, false);
+            JSONArray items = response.optJSONArray("items");
+            if (items == null || items.length() == 0) {
+                addText(page, "No news has been published yet.", 14, MUTED, false);
+                return;
+            }
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item == null) {
+                    continue;
+                }
+                LinearLayout card = addCard(page);
+                addText(card, item.optString("source_name", "CyberWise") + " · "
+                        + item.optString("publication_date", ""), 11, TEAL, true);
+                addText(card, item.optString("title", ""), 18, INK, true);
+                addText(card, item.optString("description", ""), 14, MUTED, false);
+                final int id = item.optInt("id");
+                addButton(card, "Read briefing", false, () -> showNewsDetail(id));
+            }
+        });
+    }
+
+    private void showNewsDetail(int id) {
+        beginLoading("News briefing", 3);
+        request("GET", "/api/v1/news/" + id, null, false, (status, response, error) -> {
+            if (error != null) {
+                showMessage(error);
+                return;
+            }
+            JSONObject item = response.optJSONObject("item");
+            LinearLayout page = startScreen("News briefing", 3, true);
+            if (item == null) {
+                addText(page, "This briefing is unavailable.", 14, MUTED, false);
+                return;
+            }
+            addText(page, item.optString("source_name", "CyberWise") + " · "
+                    + item.optString("publication_date", ""), 11, TEAL, true);
+            addText(page, item.optString("title", ""), 24, INK, true);
+            addText(page, item.optString("description", ""), 16, MUTED, false);
+            addText(page, item.optString("content", ""), 15, INK, false);
+            addButton(page, "Open original source", false, () -> openExternal(item.optString("source_url", "")));
+            addButton(page, "Back to news", false, this::showNews);
+        });
+    }
+
+    private void openExternal(String value) {
+        Uri uri = Uri.parse(value);
+        if (!"https".equalsIgnoreCase(uri.getScheme())) {
+            showMessage("This source link is not secure.");
+            return;
+        }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+        } catch (android.content.ActivityNotFoundException exception) {
+            showMessage("No browser can open this source link.");
+        }
+    }
+
+    private void showProgress() {
+        beginLoading("Learning progress", 4);
+        request("GET", "/api/v1/progress", null, true, (status, response, error) -> {
+            if (error != null) {
+                showMessage(error);
+                return;
+            }
+            JSONObject summary = response.optJSONObject("summary");
+            JSONObject course = response.optJSONObject("course");
+            LinearLayout page = startScreen("Learning progress", 4, true);
+            addText(page, "Your learning journey", 22, INK, true);
+            addText(page, "Level " + summary.optInt("level", 1) + " · " + summary.optString("rank", "Digital Rookie"),
+                    18, TEAL, true);
+            addText(page, summary.optInt("xp", 0) + " XP · " + summary.optInt("levelXp", 0)
+                    + " / " + Math.max(1, summary.optInt("nextLevelXp", 100) + summary.optInt("levelXp", 0))
+                    + " XP to next level", 14, MUTED, false);
+            addText(page, summary.optInt("attempts", 0) + " quizzes · " + summary.optInt("average", 0)
+                    + "% average · " + summary.optInt("uniqueQuizzes", 0) + " different quizzes", 14, MUTED, false);
+            JSONArray completedLevels = course.optJSONArray("completedLevels");
+            addText(page, (completedLevels == null ? 0 : completedLevels.length()) + " / " + course.optInt("totalLevels", 11)
+                    + " course levels cleared", 14, MUTED, false);
+
+            addText(page, "Recent quiz history", 20, INK, true);
+            JSONArray recent = response.optJSONArray("recent");
+            if (recent == null || recent.length() == 0) {
+                addText(page, "Complete a quiz to begin building your history.", 14, MUTED, false);
+            } else {
+                for (int i = 0; i < recent.length(); i++) {
+                    JSONObject item = recent.optJSONObject(i);
+                    if (item == null) {
+                        continue;
+                    }
+                    LinearLayout card = addCard(page);
+                    addText(card, item.optString("title", "Quiz"), 16, INK, true);
+                    addText(card, item.optInt("correct", 0) + "/" + item.optInt("total", 0)
+                            + " correct · " + Math.round(item.optDouble("percentage", 0)) + "%", 13, MUTED, false);
+                    addText(card, item.optString("completed_at", ""), 11, MUTED, false);
+                }
+            }
+
+            addText(page, "Achievements", 20, INK, true);
+            JSONArray achievements = response.optJSONArray("achievements");
+            if (achievements != null) {
+                for (int i = 0; i < achievements.length(); i++) {
+                    JSONObject item = achievements.optJSONObject(i);
+                    if (item == null) {
+                        continue;
+                    }
+                    LinearLayout card = addCard(page);
+                    addText(card, (item.optBoolean("earned") ? "✓ EARNED · " : "LOCKED · ")
+                            + item.optString("title", ""), 15, item.optBoolean("earned") ? TEAL : MUTED, true);
+                    addText(card, item.optString("description", ""), 13, MUTED, false);
+                }
+            }
+        });
+    }
+
+    private void showProfile() {
+        beginLoading("Profile", 5);
+        request("GET", "/api/v1/profile", null, true, (status, response, error) -> {
+            if (error != null) {
+                showMessage(error);
+                return;
+            }
+            renderProfile(response);
+        });
+    }
+
+    private void renderProfile(JSONObject response) {
+        JSONObject user = response.optJSONObject("user");
+        if (user == null) {
+            showMessage("Could not load your profile.");
+            return;
+        }
+        currentUser = user;
+        LinearLayout page = startScreen("Profile", 5, true);
+        addText(page, "Make it yours", 22, INK, true);
+        addText(page, "Your account details are shared with your CyberWise admin team.", 14, MUTED, false);
+
+        JSONArray avatars = response.optJSONArray("avatars");
+        Spinner avatarPicker = new Spinner(this);
+        List<String> avatarNames = new ArrayList<>();
+        List<String> avatarIds = new ArrayList<>();
+        int selectedAvatar = 0;
+        if (avatars != null) {
+            for (int i = 0; i < avatars.length(); i++) {
+                JSONObject avatar = avatars.optJSONObject(i);
+                if (avatar == null || !avatar.optBoolean("unlocked")) {
+                    continue;
+                }
+                avatarIds.add(avatar.optString("id"));
+                avatarNames.add(avatar.optString("name"));
+                if (avatar.optString("id").equals(user.optString("avatar_id"))) {
+                    selectedAvatar = avatarNames.size() - 1;
+                }
+            }
+        }
+        if (avatarNames.isEmpty()) {
+            avatarIds.add("civilian");
+            avatarNames.add("Regular Civilian");
+        }
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, avatarNames);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        avatarPicker.setAdapter(adapter);
+        avatarPicker.setSelection(selectedAvatar);
+        LinearLayout avatarCard = addCard(page);
+        addText(avatarCard, "Current avatar", 16, INK, true);
+        ImageView avatarImage = new ImageView(this);
+        avatarImage.setAdjustViewBounds(true);
+        avatarImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        avatarImage.setLayoutParams(new LinearLayout.LayoutParams(dp(112), dp(112)));
+        avatarCard.addView(avatarImage);
+        int avatarIndex = avatarIndex(avatarIds.get(selectedAvatar));
+        loadImage(avatarImage, "/avatar-" + String.format(Locale.ROOT, "%02d", avatarIndex) + ".png");
+        avatarCard.addView(avatarPicker);
+        addButton(avatarCard, "Save avatar", false, () -> {
+            JSONObject payload = new JSONObject();
+            try {
+                payload.put("avatar_id", avatarIds.get(avatarPicker.getSelectedItemPosition()));
+            } catch (JSONException exception) {
+                showMessage("Could not prepare avatar selection.");
+                return;
+            }
+            request("POST", "/api/v1/profile/avatar", payload, true, (status, result, error) -> {
+                if (error != null) {
+                    showMessage(error);
+                } else {
+                    showMessage("Avatar saved.");
+                    renderProfile(result);
+                }
+            });
+        });
+
+        LinearLayout details = addCard(page);
+        EditText fullName = addField(details, "Full name", false);
+        fullName.setText(user.optString("full_name", ""));
+        EditText username = addField(details, "Username", false);
+        username.setText(user.optString("username", ""));
+        EditText email = addField(details, "Email address", false);
+        email.setText(user.optString("email", ""));
+        email.setEnabled(false);
+        addButton(details, "Save profile details", true, () -> {
+            JSONObject payload = new JSONObject();
+            try {
+                payload.put("full_name", fullName.getText().toString().trim());
+                payload.put("username", username.getText().toString().trim());
+            } catch (JSONException exception) {
+                showMessage("Could not prepare profile details.");
+                return;
+            }
+            request("PATCH", "/api/v1/profile", payload, true, (status, result, error) -> {
+                if (error != null) {
+                    showMessage(error);
+                    return;
+                }
+                currentUser = result.optJSONObject("user");
+                showMessage("Profile saved.");
+                showProfile();
+            });
+        });
+
+        LinearLayout passwordCard = addCard(page);
+        addText(passwordCard, "Change password", 18, INK, true);
+        EditText currentPassword = addField(passwordCard, "Current password", true);
+        EditText newPassword = addField(passwordCard, "New password (at least 10 characters)", true);
+        EditText confirmPassword = addField(passwordCard, "Confirm new password", true);
+        addButton(passwordCard, "Update password", false, () -> {
+            JSONObject payload = new JSONObject();
+            try {
+                payload.put("current_password", currentPassword.getText().toString());
+                payload.put("new_password", newPassword.getText().toString());
+                payload.put("confirm_password", confirmPassword.getText().toString());
+            } catch (JSONException exception) {
+                showMessage("Could not prepare password update.");
+                return;
+            }
+            request("POST", "/api/v1/profile/password", payload, true, (status, result, error) -> {
+                if (error != null) {
+                    showMessage(error);
+                    return;
+                }
+                clearSession();
+                showLogin("Password changed. Sign in with your new password.");
+            });
+        });
+
+        addButton(page, "Log out", false, () -> new AlertDialog.Builder(this)
+                .setTitle("Log out?")
+                .setMessage("Your learning progress will remain saved.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Log out", (dialog, which) -> logout())
+                .show());
+    }
+
+    private int avatarIndex(String avatarId) {
+        String[] ids = {"pnp", "bfp", "bjmp", "security", "nbi", "traffic",
+                "coastguard", "tanod", "detective", "cybercrime", "responder", "civilian"};
+        for (int i = 0; i < ids.length; i++) {
+            if (ids[i].equals(avatarId)) {
+                return i + 1;
+            }
+        }
+        return ids.length;
+    }
+
+    private void loadImage(ImageView view, String path) {
+        IMAGE_EXECUTOR.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(ApiClient.BASE_URL + path).openConnection();
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(30000);
+                try (InputStream input = connection.getInputStream()) {
+                    android.graphics.Bitmap bitmap = BitmapFactory.decodeStream(input);
+                    if (bitmap != null) {
+                        runOnUiThread(() -> view.setImageBitmap(bitmap));
+                    } else {
+                        runOnUiThread(() -> view.setImageResource(android.R.drawable.ic_menu_report_image));
+                    }
+                }
+            } catch (IOException exception) {
+                Log.w("CyberWise", "Could not load profile avatar.", exception);
+                runOnUiThread(() -> view.setImageResource(android.R.drawable.ic_menu_report_image));
+            } finally {
+                if (connection != null) {
+                    connection.disconnect();
+                }
+            }
+        });
+    }
+
+    private void showPvp() {
+        beginLoading("Challenge arena", 0);
+        request("GET", "/api/v1/pvp", null, true, (status, response, error) -> {
+            if (error != null) {
+                showMessage(error);
+                return;
+            }
+            LinearLayout page = startScreen("Challenge arena", 0, true);
+            addText(page, "Choose your next challenge", 22, INK, true);
+            addText(page, "Solo quizzes are ready. The PvP arena is still coming soon.", 15, MUTED, false);
+            addButton(page, "Browse solo quizzes", true, this::showCourses);
+            addText(page, "Leaderboard", 20, INK, true);
+            JSONArray players = response.optJSONArray("leaderboard");
+            if (players == null || players.length() == 0) {
+                addText(page, "The leaderboard starts with the first match.", 14, MUTED, false);
+            } else {
+                for (int i = 0; i < players.length(); i++) {
+                    JSONObject player = players.optJSONObject(i);
+                    if (player != null) {
+                        addText(page, player.optInt("rank", i + 1) + ". "
+                                + player.optString("username", "Learner") + " · "
+                                + player.optInt("wins", 0) + " wins", 14, INK, false);
+                    }
+                }
+            }
+        });
+    }
+
+    private void logout() {
+        request("POST", "/api/v1/auth/logout", new JSONObject(), true, (status, response, error) -> {
+            clearSession();
+            showLogin(error == null ? null : "Signed out on this device.");
+        });
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (token != null && !token.isEmpty() && currentTab != 0) {
+            loadHome();
+        } else {
+            super.onBackPressed();
+        }
+    }
+}

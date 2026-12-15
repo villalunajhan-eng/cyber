@@ -5,3 +5,6 @@ node_modules/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+android/.gradle/
+android/local.properties
+android/**/build/

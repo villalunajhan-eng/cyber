@@ -19,6 +19,21 @@ A dependency free cybersecurity awareness platform built with Node.js and SQLite
 
 The administrator is created only when that email does not already exist. Change `SESSION_SECRET` to a persistent random value before deploying, or sessions will be invalidated whenever the server restarts. `CYBERWISE_DB` can point to a persistent SQLite file; by default `cyberwise.sqlite` is created in the current directory. Register learner accounts from the public registration page.
 
+## Android app
+
+The Android APK is a native learner app that connects to the same hosted CyberWise backend and learner database as the admin website. Learners use the Android app for accounts, courses, quizzes, guides, news, progress, and profiles; admins continue to manage content and users on the website. The app requires an internet connection and uses `https://cyber-wct1.onrender.com`.
+
+Deploy the latest server code before using this APK; the native app depends on the `/api/v1` JSON endpoints.
+
+On Windows, build a debug APK with:
+
+```powershell
+cd android
+.\gradlew.bat assembleDebug
+```
+
+The APK is written to `android\app\build\outputs\apk\debug\app-debug.apk`.
+
 ### Optional ElevenLabs mascot speech
 
 Set `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` in the server environment before starting the app. `ELEVENLABS_MODEL_ID` is optional and defaults to `eleven_multilingual_v2`. Keep the API key server-side; quiz narration and explanations are sent to ElevenLabs only when spoken. Without these settings, the coach uses browser speech when available.
