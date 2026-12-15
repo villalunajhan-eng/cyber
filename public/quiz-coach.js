@@ -1,0 +1,756 @@
+(() => {
+  const form = document.querySelector('.quiz-form');
+  const result = document.querySelector('.result');
+  if (!form && !result) return;
+
+  const supported = typeof window.speechSynthesis !== 'undefined'
+    && typeof window.SpeechSynthesisUtterance !== 'undefined';
+  let voiceEnabled = true;
+  let speechRun = 0;
+  let currentMouth = 0;
+  let fallbackTimer;
+  let hasWordBoundary = false;
+  let audioContext;
+  let activeAudioSource;
+  let audioSyncFrame;
+  let speechRequestController;
+  const csrfToken = form?.querySelector('input[name="csrf"]')?.value
+    || decodeURIComponent(document.cookie.match(/(?:^|;\s*)cw_csrf=([^;]+)/)?.[1] || '');
+
+  const coach = document.createElement('aside');
+  coach.className = 'quiz-coach';
+  coach.setAttribute('aria-label', 'CyberWise quiz mascot');
+  coach.innerHTML = `
+    <div class="quiz-coach-visual" aria-hidden="true">
+      <span class="quiz-coach-halo"></span>
+      <canvas class="quiz-coach-face" data-mascot-face width="240" height="240"></canvas>
+      <div class="quiz-coach-sound-waves"><i></i><i></i><i></i></div>
+    </div>
+    <div class="quiz-coach-copy">
+      <p class="quiz-coach-label">CYBERWISE MASCOT</p>
+      <p class="quiz-coach-message" data-coach-message></p>
+      <div class="quiz-coach-controls">
+        <span class="quiz-coach-status" data-coach-status role="status" aria-live="polite"></span>
+        <button class="quiz-voice-toggle" type="button" data-voice-toggle aria-pressed="true">Voice on</button>
+      </div>
+    </div>
+  `;
+
+  const face = coach.querySelector('[data-mascot-face]');
+  const message = coach.querySelector('[data-coach-message]');
+  const status = coach.querySelector('[data-coach-status]');
+  const voiceToggle = coach.querySelector('[data-voice-toggle]');
+  const listenButtons = [];
+  const emotionNames = ['frustrated', 'cheering', 'sad', 'surprised', 'excited', 'confused'];
+  let riveInstance;
+  let riveInputs = [];
+  let recordedAudio;
+  let recordedAudioSource;
+  let recordedAudioAnalyser;
+  let recordedAudioSamples;
+
+  function matchesRiveInput(input, patterns) {
+    const name = input.name?.toLowerCase() || '';
+    return patterns.some((pattern) => name.includes(pattern));
+  }
+
+  function setRiveInput(patterns, value) {
+    riveInputs
+      .filter((input) => matchesRiveInput(input, patterns))
+      .forEach((input) => {
+        if (typeof value === 'boolean' && typeof input.value === 'boolean') input.value = value;
+        else if (typeof value === 'number' && typeof input.value === 'number') input.value = value;
+        else if (typeof input.fire === 'function') input.fire();
+      });
+  }
+
+  function initializeRive() {
+    if (!window.rive || !face instanceof HTMLCanvasElement) return;
+    try {
+      window.rive.RuntimeLoader?.setWasmUrl('/rive.wasm');
+      riveInstance = new window.rive.Rive({
+        src: '/untitled.riv',
+        canvas: face,
+        artboard: 'Turtle Mascot',
+        stateMachine: 'Talking',
+        autoplay: true,
+        onLoad: () => {
+          riveInstance.resizeDrawingSurfaceToCanvas();
+          const machines = riveInstance.stateMachineNames || [];
+          riveInputs = machines.flatMap((name) =>
+            riveInstance.stateMachineInputs(name) || []
+          );
+          const viewModel = riveInstance.viewModelCount > 0
+            ? riveInstance.defaultViewModel()
+            : null;
+          let viewProperties = [];
+          if (viewModel) {
+            const instance = viewModel.instance();
+            riveInstance.bindViewModelInstance(instance);
+            viewProperties = viewModel.properties.map((property) => ({
+              name: property.name,
+              type: property.type,
+            }));
+          }
+          window.__cyberwiseRive = {
+            artboards: riveInstance.contents?.artboards?.map((artboard) => artboard.name) || [],
+            stateMachines: machines,
+            inputs: riveInputs.map((input) => ({ name: input.name, type: input.constructor?.name || typeof input.value })),
+            viewModel: viewModel?.name || null,
+            properties: viewProperties,
+            instance: riveInstance,
+          };
+          setRiveInput(['idle', 'breath', 'blink'], true);
+        },
+        onLoadError: (error) => {
+          console.error('Unable to load the CyberWise Rive mascot.', error);
+          face.setAttribute('aria-label', 'CyberWise mascot');
+        },
+      });
+    } catch (error) {
+      console.error('Unable to initialize the CyberWise Rive mascot.', error);
+    }
+  }
+
+  initializeRive();
+
+  function setMouth(frame) {
+    currentMouth = ((frame % 6) + 6) % 6;
+    setRiveInput(['viseme', 'mouth'], currentMouth);
+    if (coach.classList.contains('has-emotion') && !coach.classList.contains('is-speaking')) return;
+    const column = currentMouth % 3;
+    const row = Math.floor(currentMouth / 3);
+    face.style.backgroundPosition = `${column * 50}% ${row * 100}%`;
+  }
+
+  function setMessage(text) {
+    message.textContent = text;
+  }
+
+  function setReaction(reaction) {
+    emotionNames.forEach((emotion) => coach.classList.remove(`is-${emotion}`));
+    if (emotionNames.includes(reaction)) {
+      coach.classList.add('has-emotion', `is-${reaction}`);
+      const emotionIndex = emotionNames.indexOf(reaction);
+      setRiveInput(['emotion', 'mood'], emotionIndex);
+      setRiveInput(['frustrat', 'angry', 'wrong', 'sad', 'cheer', 'happy', 'surpris', 'excited', 'confus'], reaction);
+      return;
+    }
+    coach.classList.remove('has-emotion');
+    setRiveInput(['emotion', 'mood'], 0);
+    setMouth(currentMouth);
+  }
+
+  function setSpeaking(isSpeaking) {
+    coach.classList.toggle('is-speaking', isSpeaking);
+    if (riveInstance) {
+      if (isSpeaking) riveInstance.play('Talking');
+      else riveInstance.pause('Talking');
+    }
+    setRiveInput(['speaking', 'talking', 'voice'], isSpeaking);
+    if (!isSpeaking) setRiveInput(['viseme', 'mouth'], 0);
+    if (!isSpeaking) setMouth(0);
+  }
+
+  function cancelSpeech() {
+    speechRun += 1;
+    window.clearInterval(fallbackTimer);
+    fallbackTimer = undefined;
+    speechRequestController?.abort();
+    speechRequestController = undefined;
+    if (audioSyncFrame) window.cancelAnimationFrame(audioSyncFrame);
+    audioSyncFrame = undefined;
+    if (activeAudioSource) {
+      activeAudioSource.onended = null;
+      activeAudioSource.stop();
+      activeAudioSource = undefined;
+    }
+    if (recordedAudio) {
+      recordedAudio.pause();
+      recordedAudio.currentTime = 0;
+      recordedAudio.onended = null;
+    }
+    if (supported) window.speechSynthesis.cancel();
+    setSpeaking(false);
+  }
+
+  function setVoiceEnabled(enabled) {
+    voiceEnabled = enabled;
+    voiceToggle.setAttribute('aria-pressed', String(voiceEnabled));
+    voiceToggle.disabled = false;
+    voiceToggle.textContent = voiceEnabled ? 'Voice on' : 'Voice off';
+    listenButtons.forEach((button) => {
+      button.disabled = !voiceEnabled;
+    });
+    status.textContent = voiceEnabled
+      ? 'Choose an answer or listen to a question.'
+      : 'Mascot voice is off.';
+    if (!voiceEnabled) cancelSpeech();
+  }
+
+  function mouthForWord(word) {
+    const lower = word.toLowerCase();
+    if (/^[fv]/.test(lower)) return 4;
+    if (/^(th|[ldt])/.test(lower)) return 5;
+    const vowel = lower.match(/ay|ai|aw|au|ow|ou|oi|oy|ee|ea|oo|[aeiou]/)?.[0];
+    if (!vowel) return 0;
+    if (['e', 'ee', 'ea', 'i', 'ay', 'ai', 'oi', 'oy'].includes(vowel)) return 2;
+    if (['o', 'oo', 'u', 'ow', 'ou', 'aw', 'au'].includes(vowel)) return 1;
+    if (vowel === 'a') return 3;
+    return 0;
+  }
+
+  function animateWord(word) {
+    const frames = [...word.toLowerCase().matchAll(/th|[a-z]/g)]
+      .map(([sound]) => mouthForWord(sound))
+      .filter((frame, index, all) => index === 0 || frame !== all[index - 1]);
+    if (!frames.length) return;
+    let frameIndex = 0;
+    setMouth(frames[frameIndex++ % frames.length]);
+    fallbackTimer = window.setInterval(() => {
+      setMouth(frames[frameIndex++ % frames.length]);
+    }, 110);
+  }
+
+  let browserFallbackNotice = '';
+
+  function speakWithBrowser(text) {
+    if (!supported || !voiceEnabled || !text) return;
+    cancelSpeech();
+    const run = speechRun;
+    const utterance = new window.SpeechSynthesisUtterance(text);
+    utterance.lang = 'en-US';
+    utterance.rate = 0.96;
+    utterance.pitch = 1.05;
+    hasWordBoundary = false;
+
+    utterance.onstart = () => {
+      if (run !== speechRun) return;
+      setSpeaking(true);
+      status.textContent = browserFallbackNotice || 'Mascot is speaking.';
+      let fallbackFrame = 0;
+      fallbackTimer = window.setInterval(() => {
+        if (!hasWordBoundary) setMouth([0, 3, 1, 2, 4, 5][fallbackFrame++ % 6]);
+      }, 150);
+    };
+
+    utterance.onboundary = (event) => {
+      if (run !== speechRun || typeof event.charIndex !== 'number') return;
+      // Browser speech APIs expose word boundaries, not exact phoneme timing.
+      const word = text.slice(event.charIndex).match(/^\S+/)?.[0];
+      if (!word) return;
+      hasWordBoundary = true;
+      window.clearInterval(fallbackTimer);
+      animateWord(word);
+    };
+
+    utterance.onend = () => {
+      if (run !== speechRun) return;
+      window.clearInterval(fallbackTimer);
+      fallbackTimer = undefined;
+      setSpeaking(false);
+      status.textContent = 'Voice ready.';
+      browserFallbackNotice = '';
+    };
+
+    utterance.onerror = (event) => {
+      if (run !== speechRun) return;
+      window.clearInterval(fallbackTimer);
+      fallbackTimer = undefined;
+      setSpeaking(false);
+      status.textContent = event.error === 'canceled' || event.error === 'interrupted'
+        ? 'Voice ready.'
+        : 'Could not play speech. Try again.';
+      browserFallbackNotice = '';
+    };
+
+    window.speechSynthesis.speak(utterance);
+  }
+
+  function prepareAudioContext() {
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextConstructor) return null;
+    audioContext ||= new AudioContextConstructor();
+    return audioContext;
+  }
+
+  async function requestVoiceClip(text, controller) {
+    const response = await fetch('/quiz/speech', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ csrf: csrfToken, text }),
+      signal: controller.signal,
+    });
+    const clip = await response.json();
+    if (!response.ok) throw new Error(clip.error || 'ElevenLabs speech could not be generated.');
+    return clip;
+  }
+
+  async function playQuestionOneFeedbackRecording() {
+    if (!voiceEnabled) return;
+    cancelSpeech();
+    const run = speechRun;
+    try {
+      recordedAudio ||= new Audio('/quiz-level-1-question-1.mp3');
+      recordedAudio.preload = 'auto';
+      recordedAudio.currentTime = 0;
+      const context = prepareAudioContext();
+      if (context) {
+        if (context.state === 'suspended') await context.resume();
+        if (!recordedAudioSource) {
+          recordedAudioSource = context.createMediaElementSource(recordedAudio);
+          recordedAudioAnalyser = context.createAnalyser();
+          recordedAudioAnalyser.fftSize = 256;
+          recordedAudioSamples = new Uint8Array(recordedAudioAnalyser.fftSize);
+          recordedAudioSource.connect(recordedAudioAnalyser);
+          recordedAudioAnalyser.connect(context.destination);
+        }
+      }
+
+      await recordedAudio.play();
+      if (run !== speechRun) {
+        recordedAudio.pause();
+        return;
+      }
+      setSpeaking(true);
+      status.textContent = 'Playing the recorded Filipino feedback.';
+      let fallbackFrame = 0;
+      const animate = () => {
+        if (run !== speechRun || recordedAudio.paused || recordedAudio.ended) return;
+        if (recordedAudioAnalyser && recordedAudioSamples) {
+          recordedAudioAnalyser.getByteTimeDomainData(recordedAudioSamples);
+          const amplitude = Math.sqrt(recordedAudioSamples.reduce((sum, sample) => {
+            const centered = (sample - 128) / 128;
+            return sum + centered * centered;
+          }, 0) / recordedAudioSamples.length);
+          setMouth(amplitude < 0.018 ? 0
+            : amplitude < 0.045 ? 1
+              : amplitude < 0.09 ? 2
+                : amplitude < 0.16 ? 3 : 4);
+        } else {
+          setMouth([0, 2, 4, 1, 3][fallbackFrame++ % 5]);
+        }
+        audioSyncFrame = window.requestAnimationFrame(animate);
+      };
+      recordedAudio.onended = () => {
+        if (run !== speechRun) return;
+        if (audioSyncFrame) window.cancelAnimationFrame(audioSyncFrame);
+        audioSyncFrame = undefined;
+        setSpeaking(false);
+        status.textContent = 'Voice ready.';
+      };
+      audioSyncFrame = window.requestAnimationFrame(animate);
+    } catch (error) {
+      if (run !== speechRun) return;
+      setSpeaking(false);
+      status.textContent = `Could not play the recorded question voice: ${error.message}`;
+    }
+  }
+
+  async function playTimedClip(clip, run) {
+    const context = prepareAudioContext();
+    if (!context) throw new Error('Audio playback is not supported in this browser.');
+    if (context.state === 'suspended') await context.resume();
+    const binary = window.atob(clip.audio_base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    const buffer = await context.decodeAudioData(bytes.buffer);
+    if (run !== speechRun) return;
+
+    const { characters, character_start_times_seconds: starts, character_end_times_seconds: ends } = clip.alignment;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    activeAudioSource = source;
+    const startTime = context.currentTime + 0.03;
+    let characterIndex = 0;
+    setSpeaking(true);
+    status.textContent = 'Mascot is speaking.';
+
+    const animate = () => {
+      if (run !== speechRun) return;
+      const currentTime = context.currentTime - startTime;
+      while (characterIndex < ends.length && currentTime >= ends[characterIndex]) characterIndex += 1;
+      if (characterIndex < characters.length
+        && currentTime >= starts[characterIndex]
+        && currentTime < ends[characterIndex]) {
+        setMouth(mouthForWord(characters[characterIndex]));
+      } else {
+        setMouth(0);
+      }
+      if (currentTime < buffer.duration) audioSyncFrame = window.requestAnimationFrame(animate);
+    };
+
+    await new Promise((resolve) => {
+      source.onended = () => {
+        if (activeAudioSource === source) activeAudioSource = undefined;
+        if (run === speechRun) {
+          if (audioSyncFrame) window.cancelAnimationFrame(audioSyncFrame);
+          audioSyncFrame = undefined;
+          setSpeaking(false);
+          status.textContent = 'Voice ready.';
+        }
+        resolve();
+      };
+      source.start(startTime);
+      audioSyncFrame = window.requestAnimationFrame(animate);
+    });
+  }
+
+  async function speak(text) {
+    if (!voiceEnabled || !text) return;
+    cancelSpeech();
+    const run = speechRun;
+    const controller = new AbortController();
+    speechRequestController = controller;
+    const context = prepareAudioContext();
+    if (context?.state === 'suspended') {
+      context.resume().catch(() => {
+        status.textContent = 'Allow audio playback in your browser to hear the mascot.';
+      });
+    }
+
+    const chunks = text.match(/[^.!?]+[.!?]*/g)?.map((chunk) => chunk.trim()).filter(Boolean) || [text];
+    const settle = (promise) => promise.then(
+      (clip) => ({ clip }),
+      (error) => ({ error }),
+    );
+    try {
+      let pending = settle(requestVoiceClip(chunks[0], controller));
+      for (let index = 0; index < chunks.length; index += 1) {
+        const outcome = await pending;
+        if (outcome.error) throw outcome.error;
+        if (run !== speechRun) return;
+        const next = index + 1 < chunks.length
+          ? settle(requestVoiceClip(chunks[index + 1], controller))
+          : null;
+        await playTimedClip(outcome.clip, run);
+        pending = next;
+      }
+    } catch (error) {
+      if (error.name === 'AbortError' || run !== speechRun) return;
+      browserFallbackNotice = `Browser voice fallback: ${error.message}`;
+      status.textContent = browserFallbackNotice;
+      if (supported) speakWithBrowser(text);
+      else setMessage(browserFallbackNotice);
+    } finally {
+      if (speechRequestController === controller) speechRequestController = undefined;
+    }
+  }
+
+  voiceToggle.addEventListener('click', () => {
+    setVoiceEnabled(!voiceEnabled);
+  });
+
+  if (form) {
+    const quizScreen = form.closest('.section');
+    quizScreen?.classList.add('quiz-screen');
+
+    function confirmQuizExit(event) {
+      if (form.querySelector('input[type="radio"]:checked')
+        && !window.confirm('Exit this quiz? Your answers will be discarded.')) {
+        event.preventDefault();
+      }
+    }
+
+    const quizActions = document.createElement('div');
+    quizActions.className = 'quiz-header-actions';
+    const exitLink = document.createElement('a');
+    exitLink.className = 'quiz-exit-link';
+    exitLink.href = '/quiz';
+    exitLink.textContent = 'Exit quiz';
+    exitLink.addEventListener('click', confirmQuizExit);
+    quizActions.append(exitLink);
+    coach.append(voiceToggle);
+    quizScreen?.insertBefore(quizActions, form);
+
+    const gate = document.createElement('div');
+    gate.className = 'quiz-mode-gate';
+    gate.setAttribute('role', 'dialog');
+    gate.setAttribute('aria-modal', 'true');
+    gate.setAttribute('aria-labelledby', 'quiz-mode-title');
+    gate.innerHTML = `
+      <section class="quiz-mode-card">
+        <p class="quiz-mode-kicker">QUIZ MODE</p>
+        <h2 id="quiz-mode-title">Ready for your challenge?</h2>
+        <p>Start in full screen and turn your device sideways. Your mascot will stay with you in the corner while you play.</p>
+        <button class="quiz-mode-start" type="button" data-start-quiz-mode>Enter full-screen quiz</button>
+        <a class="quiz-mode-cancel" href="/quiz">Cancel and return to courses</a>
+        <p class="quiz-mode-status" data-quiz-mode-status role="status" aria-live="polite"></p>
+      </section>
+    `;
+    document.body.append(gate);
+    gate.querySelector('.quiz-mode-cancel').addEventListener('click', confirmQuizExit);
+
+    const pageContent = [...document.body.children].filter((element) => element !== gate);
+    const startQuizMode = gate.querySelector('[data-start-quiz-mode]');
+    const modeStatus = gate.querySelector('[data-quiz-mode-status]');
+    let wasQuizModeActive = false;
+
+    function updateQuizMode() {
+      const fullscreen = Boolean(document.fullscreenElement);
+      const landscape = window.matchMedia('(orientation: landscape)').matches;
+      const active = fullscreen && landscape;
+      document.documentElement.classList.toggle('quiz-mode-active', active);
+      gate.hidden = active;
+      pageContent.forEach((element) => {
+        element.inert = !active;
+      });
+      if (active && !wasQuizModeActive) {
+        form.querySelector('.quiz-question-listen')?.focus({ preventScroll: true });
+      } else if (!active && wasQuizModeActive) {
+        startQuizMode.focus({ preventScroll: true });
+      }
+      wasQuizModeActive = active;
+      startQuizMode.textContent = fullscreen ? 'Start in landscape' : 'Enter full-screen quiz';
+      modeStatus.textContent = !fullscreen
+        ? 'Full screen is required before you can answer.'
+        : !landscape
+          ? 'Full screen is on. Rotate your device to landscape to begin.'
+          : '';
+    }
+
+    startQuizMode.addEventListener('click', async () => {
+      try {
+        if (!document.fullscreenElement) {
+          if (!document.fullscreenEnabled || !document.documentElement.requestFullscreen) {
+            modeStatus.textContent = 'This browser does not support full-screen quiz mode. Try a current desktop or mobile browser.';
+            return;
+          }
+          await document.documentElement.requestFullscreen();
+        }
+
+        const orientation = window.screen?.orientation;
+        if (orientation && typeof orientation.lock === 'function') {
+          try {
+            await orientation.lock('landscape');
+          } catch {
+            modeStatus.textContent = 'Rotate your device to landscape to continue.';
+          }
+        }
+        updateQuizMode();
+      } catch {
+        modeStatus.textContent = 'Full screen was blocked. Allow it in your browser, then try again.';
+      }
+    });
+
+    document.addEventListener('fullscreenchange', updateQuizMode);
+    window.addEventListener('resize', updateQuizMode);
+    window.screen?.orientation?.addEventListener?.('change', updateQuizMode);
+    updateQuizMode();
+    if (!document.fullscreenElement) startQuizMode.focus({ preventScroll: true });
+
+    setMessage('Hi! I can read each question aloud and cheer you on as you answer.');
+    form.parentNode.insertBefore(coach, form);
+
+    const fieldsets = [...form.querySelectorAll('fieldset')];
+    const pendingChecks = new WeakMap();
+    const answerCheckUrl = form.action.replace(/\/submit$/, '/answer-check');
+    fieldsets.forEach((fieldset, index) => {
+      const legend = fieldset.querySelector('legend');
+      if (!legend) return;
+
+      const feedback = document.createElement('p');
+      feedback.className = 'quiz-answer-feedback';
+      feedback.hidden = true;
+      feedback.setAttribute('role', 'status');
+      feedback.setAttribute('aria-live', 'polite');
+      fieldset.append(feedback);
+
+      const listen = document.createElement('button');
+      listen.className = 'quiz-question-listen';
+      listen.type = 'button';
+      listen.textContent = 'Hear question';
+      listen.setAttribute('aria-label', `Listen to question ${index + 1} and its choices`);
+      listen.disabled = false;
+      listen.addEventListener('click', () => {
+        const prompt = legend.textContent.trim();
+        const choices = [...fieldset.querySelectorAll('.choice')]
+          .map((choice) => choice.textContent.trim())
+          .join('. ');
+        setMessage(`Reading question ${index + 1} and its choices.`);
+        speak(`${prompt}. ${choices}`);
+      });
+      legend.after(listen);
+      listenButtons.push(listen);
+    });
+
+    async function checkAnswer(input) {
+      const fieldset = input.closest('fieldset');
+      const feedback = fieldset?.querySelector('.quiz-answer-feedback');
+      if (!fieldset || !feedback) return;
+      pendingChecks.get(fieldset)?.controller.abort();
+      cancelSpeech();
+      const request = { controller: new AbortController(), answer: input.value };
+      pendingChecks.set(fieldset, request);
+      feedback.hidden = true;
+      feedback.textContent = '';
+      setReaction('');
+      setMessage('Checking your answer.');
+      try {
+        const response = await fetch(answerCheckUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            csrf: csrfToken,
+            question_id: input.name.slice(2),
+            answer: input.value,
+          }),
+          signal: request.controller.signal,
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not check that answer.');
+        if (pendingChecks.get(fieldset) !== request
+          || fieldset.querySelector('input[type="radio"]:checked')?.value !== request.answer) return;
+        const reaction = result.isCorrect ? 'correct' : 'incorrect';
+        const isQuestionOneFeedback = !result.isCorrect && input.name === 'q_1';
+        const responseText = result.isCorrect
+          ? `Nice catch! That's correct. ${result.explanation}`
+          : isQuestionOneFeedback
+            ? 'Malapit na! Ang tamang sagot ay B: Ginamit ang computer bilang kasangkapan sa paggawa ng krimeng pinadali ng teknolohiya. Maaaring magsilbing kasangkapan ang teknolohiya sa isang tradisyonal na krimen. Ang mga pangyayari at mga elemento ng batas pa rin ang nagtatakda kung anong krimen ang naaangkop.'
+            : `Oof, that one was sneaky! The correct answer is ${result.correctAnswer} ${result.explanation}`;
+        feedback.dataset.state = reaction;
+        feedback.lang = isQuestionOneFeedback ? 'fil' : 'en';
+        feedback.textContent = responseText;
+        feedback.hidden = false;
+        setReaction(result.isCorrect ? 'cheering' : 'frustrated');
+        message.lang = isQuestionOneFeedback ? 'fil' : 'en';
+        setMessage(responseText);
+        if (isQuestionOneFeedback) playQuestionOneFeedbackRecording();
+        else speak(responseText);
+      } catch (error) {
+        if (error.name === 'AbortError' || pendingChecks.get(fieldset) !== request) return;
+        feedback.dataset.state = 'error';
+        feedback.textContent = error.message || 'Could not check your answer. Please try again.';
+        feedback.hidden = false;
+        setMessage(feedback.textContent);
+        setReaction('confused');
+      } finally {
+        if (pendingChecks.get(fieldset) === request) pendingChecks.delete(fieldset);
+      }
+    }
+
+    const submitButton = form.querySelector('button[type="submit"], button:not([type])');
+    if (fieldsets.length && submitButton) {
+      const progress = document.createElement('p');
+      progress.className = 'quiz-question-progress';
+      progress.setAttribute('role', 'status');
+      progress.setAttribute('aria-live', 'polite');
+
+      const navigation = document.createElement('div');
+      navigation.className = 'quiz-question-nav';
+      const previousButton = document.createElement('button');
+      previousButton.className = 'quiz-question-prev';
+      previousButton.type = 'button';
+      previousButton.textContent = 'Previous';
+      const nextButton = document.createElement('button');
+      nextButton.className = 'button quiz-question-next';
+      nextButton.type = 'button';
+      nextButton.textContent = 'Next question';
+
+      form.insertBefore(progress, fieldsets[0]);
+      form.insertBefore(navigation, submitButton);
+      navigation.append(previousButton, nextButton, submitButton);
+
+      let currentQuestion = 0;
+      function showQuestion(index, moveFocus) {
+        currentQuestion = index;
+        fieldsets.forEach((fieldset, fieldsetIndex) => {
+          fieldset.hidden = fieldsetIndex !== currentQuestion;
+          fieldset.querySelector('legend')?.setAttribute('tabindex', '-1');
+        });
+        progress.textContent = `Question ${currentQuestion + 1} of ${fieldsets.length}`;
+        previousButton.hidden = currentQuestion === 0;
+        nextButton.hidden = currentQuestion === fieldsets.length - 1;
+        submitButton.hidden = currentQuestion !== fieldsets.length - 1;
+        if (moveFocus) fieldsets[currentQuestion].querySelector('legend')?.focus({ preventScroll: true });
+      }
+
+      previousButton.addEventListener('click', () => {
+        showQuestion(currentQuestion - 1, true);
+      });
+      nextButton.addEventListener('click', () => {
+        const currentFieldset = fieldsets[currentQuestion];
+        if (pendingChecks.has(currentFieldset)) {
+          setMessage('Wait for your answer feedback before continuing.');
+          return;
+        }
+        if (!currentFieldset.querySelector('input[type="radio"]:checked')) {
+          currentFieldset.querySelector('input[type="radio"]')?.reportValidity();
+          setMessage('Choose an answer before continuing.');
+          return;
+        }
+        showQuestion(currentQuestion + 1, true);
+      });
+      showQuestion(0, false);
+    }
+
+    form.addEventListener('submit', (event) => {
+      const pending = fieldsets.some((fieldset) => pendingChecks.has(fieldset));
+      if (pending) {
+        event.preventDefault();
+        setMessage('Wait for your answer feedback before submitting.');
+      }
+    });
+
+    form.addEventListener('change', (event) => {
+      if (!(event.target instanceof HTMLInputElement) || event.target.type !== 'radio') return;
+      if (voiceEnabled) {
+        const context = prepareAudioContext();
+        if (context?.state === 'suspended') {
+          context.resume().catch(() => {
+            status.textContent = 'Allow audio playback in your browser to hear the mascot.';
+          });
+        }
+      }
+      checkAnswer(event.target);
+    });
+  }
+
+  if (result) {
+    setMessage('Nice work finishing the quiz. Want to hear how you did?');
+    const resultHeading = result.querySelector('h1')?.textContent.trim() || '';
+    const resultScore = result.querySelector('.score-ring')?.textContent.replace(/\s+/g, '').trim();
+    const needsRetry = result.querySelector('.course-result-notice.needs-retry')
+      || resultHeading === 'Keep learning!';
+    setReaction(needsRetry
+      ? 'sad'
+      : resultScore === '100%'
+        ? 'surprised'
+        : result.querySelector('.course-result-notice.is-cleared')
+          ? 'excited'
+          : 'cheering');
+    result.after(coach);
+
+    const resultButton = document.createElement('button');
+    resultButton.className = 'quiz-result-listen';
+    resultButton.type = 'button';
+    resultButton.textContent = 'Hear my results';
+    resultButton.disabled = false;
+    resultButton.addEventListener('click', () => {
+      const heading = result.querySelector('h1')?.textContent.trim() || 'Quiz complete.';
+      const score = result.querySelector('.score-ring')?.textContent.replace(/\s+/g, ' ').trim() || '';
+      const stats = [...result.querySelectorAll('.result-grid > div')];
+      const correct = stats.find((item) => item.querySelector('span')?.textContent.trim() === 'Correct')?.querySelector('b')?.textContent.trim();
+      const total = stats.find((item) => item.querySelector('span')?.textContent.trim() === 'Total questions')?.querySelector('b')?.textContent.trim();
+      const courseFeedback = result.querySelector('.course-result-notice p')?.textContent.trim();
+      const avatarFeedback = result.querySelector('.avatar-unlock-message')?.textContent.trim();
+      const summary = [
+        `${heading} You scored ${score}.`,
+        correct && total ? `You got ${correct} out of ${total} questions correct.` : '',
+        courseFeedback,
+        avatarFeedback,
+      ].filter(Boolean).join(' ');
+      setMessage('Here is your quiz feedback.');
+      speak(summary);
+    });
+    coach.querySelector('.quiz-coach-controls').append(resultButton);
+  }
+
+  setVoiceEnabled(true);
+
+  window.addEventListener('pagehide', () => {
+    cancelSpeech();
+    window.screen?.orientation?.unlock?.();
+  }, { once: true });
+})();

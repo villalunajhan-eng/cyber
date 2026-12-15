@@ -1,0 +1,16 @@
+{
+  "name": "cyberwise",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node app.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "dependencies": {
+    "@rive-app/canvas": "^2.59.0",
+    "mongodb": "^7.10.0"
+  }
+}
