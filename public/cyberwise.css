@@ -567,9 +567,11 @@ body.auth-body:has(form[action="/login"]) form[action="/demo-login"] button:afte
 .learner-account{padding:13px 14px;border:1px solid #e4edda;border-radius:15px;background:#f8fbf4}.learner-account h2{margin:2px 0;color:#263a27;font-size:.84rem}.learner-account small{color:#6e7a6c;font-size:.62rem}
 .dashboard-topbar+.member-bottom-nav{display:none!important}
 .dashboard-home-nav{position:fixed;z-index:120;left:50%;bottom:10px;transform:translateX(-50%);display:grid;width:min(480px,calc(100% - 20px));height:64px;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;padding:6px 8px;border:1px solid #e2ebd8;border-radius:22px;background:#fffffff2;box-shadow:0 8px 28px #2443221c;backdrop-filter:blur(14px)}
-.dashboard-home-nav>a{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:2px;border-radius:13px;color:#61715d}
-.dashboard-home-nav>a>span{font-size:1.1rem;line-height:1;color:#667a61}.dashboard-home-nav>a>small{font-size:.58rem;font-weight:650}
-.dashboard-home-nav>a[aria-current="page"]{background:#eaf4df;color:#356d30}.dashboard-home-nav>a[aria-current="page"]>span{color:#438a31}
+.dashboard-home-nav>a{display:flex;align-items:center;justify-content:center;border-radius:13px;color:#61715d}
+.dashboard-home-nav>a>img{display:block;width:44px;height:44px;object-fit:contain;border-radius:50%;transition:transform .18s ease,filter .18s ease}
+.dashboard-home-nav>a[aria-current="page"]>img{transform:scale(1.05);filter:drop-shadow(0 2px 3px #315a2b35)}
+.dashboard-home-nav>a:focus-visible{outline:3px solid #599c41;outline-offset:2px}
+.dashboard-home-nav>a[aria-current="page"]{background:#eaf4df;color:#356d30}
 .learner-body .dashboard-home-nav~.app-frame{padding-bottom:95px}
 
 .game-home{display:grid;gap:19px;padding-bottom:10px}
