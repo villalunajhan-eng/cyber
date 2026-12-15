@@ -55,7 +55,8 @@ before(async () => {
       SESSION_SECRET: 'test-only-session-secret-for-cyberwise-api',
       CYBERWISE_ADMIN_EMAIL: '',
       CYBERWISE_ADMIN_PASSWORD: '',
-      CYBERWISE_ADMIN_NAME: ''
+      CYBERWISE_ADMIN_NAME: '',
+      CYBERWISE_DISABLE_NEWS_REFRESH: '1'
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -126,8 +127,10 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.match(newsHtml, /<select id="news-topic" name="topic" data-news-topic>/);
   assert.match(newsHtml, /<script src="\/news\.js\?v=topic-auto-apply-v1" defer><\/script>/);
   assert.doesNotMatch(newsHtml, />Apply<\/button>/);
-  assert.match(newsHtml, /Recent coverage/);
-  assert.match(newsHtml, /7 more stories/);
+  assert.match(newsHtml, /CYBERWISE THREAT BRIEFING/);
+  assert.match(newsHtml, /Explore by topic/);
+  assert.match(newsHtml, /Latest headlines/);
+  assert.match(newsHtml, /Headlines and summaries are provided by their publishers/);
   const newsScript = await fetch(`${baseUrl}/news.js`);
   assert.equal(newsScript.status, 200);
   const romanceNewsPage = await fetch(`${baseUrl}/news?topic=${encodeURIComponent('Romance scams')}`);

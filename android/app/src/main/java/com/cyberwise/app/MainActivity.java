@@ -724,32 +724,62 @@ public final class MainActivity extends Activity {
 
     private void renderNews() {
         LinearLayout page = startScreen("Cybercrime news", 3, true);
-        addText(page, "Signal over noise.", 22, INK, true);
-        addText(page, newsOffline
-                ? "You are offline. Saved briefings are still available. Videos play when you are back online."
-                : "Briefings stay on this device after they load. Videos play while you are online.", 14, MUTED, false);
-        addNewsTopics(page);
         JSONArray items = newsCatalog == null ? null : newsCatalog.optJSONArray("items");
-        int shown = 0;
+        List<JSONObject> visible = new ArrayList<>();
+        int liveCount = 0;
         if (items != null) {
             for (int i = 0; i < items.length(); i++) {
                 JSONObject item = items.optJSONObject(i);
                 if (item == null || !newsTopic.isEmpty() && !newsTopic.equals(item.optString("topic"))) {
                     continue;
                 }
-                shown++;
-                LinearLayout card = addCard(page);
-                addText(card, item.optString("topic", "General").toUpperCase(Locale.ROOT), 11, TEAL, true);
-                addText(card, item.optString("title", ""), 18, INK, true);
-                addText(card, item.optString("description", ""), 14, MUTED, false);
-                if (!item.optString("video_url").isEmpty()) {
-                    addText(card, "Includes a video", 12, TEAL, true);
+                visible.add(item);
+                if (item.optString("slug").startsWith("feed-")) {
+                    liveCount++;
                 }
-                final String slug = item.optString("slug");
-                addButton(card, "Read briefing", false, () -> showNewsDetail(slug));
             }
         }
-        if (shown == 0) {
+
+        LinearLayout banner = addCard(page);
+        banner.setBackground(shape(INK, 20, INK));
+        addText(banner, "●  CYBERWISE THREAT BRIEFING", 11, Color.rgb(169, 231, 144), true);
+        addText(banner, "Know what’s happening.\nStay one step ahead.", 24, Color.WHITE, true);
+        addText(banner, newsOffline
+                ? "Saved headlines are ready to read offline. Reconnect for the latest updates and videos."
+                : "Fresh cybercrime headlines from trusted security newsrooms, refreshed throughout the day.",
+                14, Color.rgb(205, 220, 210), false);
+        addText(banner, (liveCount > 0 ? liveCount + " LATEST HEADLINES" : visible.size() + " NEWS STORIES"),
+                11, Color.rgb(190, 235, 169), true);
+
+        addNewsTopics(page);
+        if (!visible.isEmpty()) {
+            JSONObject latest = visible.get(0);
+            LinearLayout topStory = addCard(page);
+            addText(topStory, "✦  " + (latest.optString("slug").startsWith("feed-")
+                    ? "LATEST HEADLINE" : "EDITOR’S PICK"), 11, TEAL, true);
+            addText(topStory, latest.optString("topic", "Cybercrime").toUpperCase(Locale.ROOT)
+                    + " · " + latest.optString("source_name", "Newsroom") + " · "
+                    + latest.optString("publication_date", ""), 11, MUTED, true);
+            addText(topStory, latest.optString("title", ""), 20, INK, true);
+            addText(topStory, latest.optString("description", ""), 14, MUTED, false);
+            String latestSlug = latest.optString("slug");
+            addButton(topStory, "Read the story", true, () -> showNewsDetail(latestSlug));
+        }
+        if (visible.size() > 1) {
+            addText(page, "MORE HEADLINES", 12, TEAL, true);
+        }
+        for (int i = 1; i < visible.size(); i++) {
+            JSONObject item = visible.get(i);
+            LinearLayout card = addCard(page);
+            addText(card, item.optString("topic", "Cybercrime").toUpperCase(Locale.ROOT)
+                    + " · " + item.optString("source_name", "Newsroom") + " · "
+                    + item.optString("publication_date", ""), 10, TEAL, true);
+            addText(card, item.optString("title", ""), 18, INK, true);
+            addText(card, item.optString("description", ""), 14, MUTED, false);
+            final String slug = item.optString("slug");
+            addButton(card, "Read story", false, () -> showNewsDetail(slug));
+        }
+        if (visible.isEmpty()) {
             addText(page, "No briefings in this topic yet.", 14, MUTED, false);
         }
     }
