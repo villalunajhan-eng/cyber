@@ -129,6 +129,7 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.doesNotMatch(newsHtml, />Apply<\/button>/);
   assert.match(newsHtml, /CYBERWISE THREAT BRIEFING/);
   assert.match(newsHtml, /Explore by topic/);
+  assert.doesNotMatch(newsHtml, /class="category-chips"/);
   assert.match(newsHtml, /Latest headlines/);
   assert.match(newsHtml, /Headlines and summaries are provided by their publishers/);
   const newsScript = await fetch(`${baseUrl}/news.js`);

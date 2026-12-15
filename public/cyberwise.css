@@ -1412,11 +1412,6 @@ html.quiz-mode-active .quiz-screen .quiz-question-nav{flex:none;margin-top:8px}
 .news-section-heading h2{margin:2px 0 0;color:#263e31;font-size:1.25rem;letter-spacing:-.035em}
 .news-section-heading .eyebrow{margin:0;color:#62944f;font-size:.57rem;font-weight:850;letter-spacing:.12em}
 .news-section-heading>span{color:#748579;font-size:.64rem;white-space:nowrap}
-.news-topic-section .category-chips{display:flex;flex-wrap:wrap;gap:7px}
-.news-topic-section .category-chip{padding:7px 10px;border:1px solid #dbe7d4;border-radius:999px;background:#fff;color:#45604e;font-size:.65rem;font-weight:750;text-decoration:none}
-.news-topic-section .category-chip span{margin-left:4px;color:#81927e;font-size:.58rem}
-.news-topic-section .category-chip.active{border-color:#315c42;background:#234b35;color:#f5fff0}
-.news-topic-section .category-chip.active span{color:#bde8a1}
 .news-topic-section .category-select{display:flex;align-items:center;gap:8px;margin:0}
 .news-topic-section .category-select label{color:#708174;font-size:.62rem;font-weight:750}
 .news-topic-section .category-select select{min-width:150px;padding:8px 28px 8px 10px;border:1px solid #dbe7d4;border-radius:10px;background:#fff;color:#385443;font:inherit;font-size:.67rem}
@@ -1493,8 +1488,6 @@ body:not(.auth-body) .news-masthead .news-masthead-stat>span{color:#d9eed9}
  .news-topic-section .category-select{width:100%}
  .news-topic-section .category-select label{display:none}
  .news-topic-section .category-select select{width:100%}
- .news-topic-section .category-chips{gap:6px}
- .news-topic-section .category-chip{padding:6px 8px;font-size:.59rem}
  .news-spotlight{min-height:0;grid-template-columns:minmax(0,1fr) 88px}
  .news-spotlight-copy{padding:17px 13px}
  .news-spotlight .news-live-label{font-size:.5rem}
