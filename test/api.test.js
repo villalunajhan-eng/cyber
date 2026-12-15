@@ -151,6 +151,8 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.match(newsHtml, /CYBERWISE THREAT BRIEFING/);
   assert.match(newsHtml, /Explore by topic/);
   assert.doesNotMatch(newsHtml, /class="category-chips"/);
+  assert.doesNotMatch(newsHtml, /class="news-spotlight"/);
+  assert.equal((newsHtml.match(/class="news-headline-card"/g) || []).length, news.items.length);
   assert.match(newsHtml, /Latest headlines/);
   assert.match(newsHtml, /class="news-related-videos"/);
   assert.match(newsHtml, /class="news-video-grid"/);
@@ -169,7 +171,8 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.match(romanceNewsHtml, /Stories in this topic/);
   assert.match(romanceNewsHtml, /1 story/);
   assert.match(romanceNewsHtml, /Romance scams start as a relationship/);
-  assert.doesNotMatch(romanceNewsHtml, /class="featured-story"/);
+  assert.match(romanceNewsHtml, /class="news-headline-card"/);
+  assert.doesNotMatch(romanceNewsHtml, /class="news-spotlight"/);
 
   const website = await fetch(`${baseUrl}/`);
   assert.equal(website.status, 200);
