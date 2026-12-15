@@ -782,6 +782,24 @@ public final class MainActivity extends Activity {
         if (visible.isEmpty()) {
             addText(page, "No briefings in this topic yet.", 14, MUTED, false);
         }
+        List<JSONObject> relatedVideos = new ArrayList<>();
+        for (JSONObject item : visible) {
+            if (!youtubeVideoId(item.optString("video_url")).isEmpty()
+                    && !item.optString("slug").isEmpty()) {
+                relatedVideos.add(item);
+            }
+        }
+        if (!relatedVideos.isEmpty()) {
+            addText(page, "RELATED YOUTUBE VIDEOS", 12, TEAL, true);
+            for (JSONObject item : relatedVideos) {
+                LinearLayout card = addCard(page);
+                addText(card, item.optString("topic", "Cybercrime").toUpperCase(Locale.ROOT)
+                        + " · " + item.optString("source_name", "Newsroom"), 10, TEAL, true);
+                addText(card, item.optString("title", ""), 17, INK, true);
+                String slug = item.optString("slug");
+                addButton(card, "Watch related video", false, () -> showNewsDetail(slug));
+            }
+        }
     }
 
     private void addNewsTopics(LinearLayout page) {
