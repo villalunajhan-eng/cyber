@@ -17,18 +17,23 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.WebChromeClient;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.MediaController;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.VideoView;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -810,16 +815,94 @@ public final class MainActivity extends Activity {
         addText(page, item.optString("content", ""), 15, INK, false);
         String video = item.optString("video_url", "");
         if (!video.isEmpty()) {
-            addButton(page, newsOffline ? "Video needs an internet connection" : "Watch video", !newsOffline, () -> {
-                if (newsOffline) {
-                    showMessage("Videos play when you are back online. The article is saved on this device.");
-                    return;
-                }
-                openExternal(video);
-            });
+            if (newsOffline) {
+                addText(page, "Videos need an internet connection. The article is saved on this device.",
+                        13, MUTED, false);
+            } else {
+                addNewsVideo(page, video);
+            }
         }
         addButton(page, "Open original source", false, () -> openExternal(item.optString("source_url", "")));
         addButton(page, "Back to news", false, this::showNews);
+    }
+
+    private void addNewsVideo(LinearLayout parent, String videoUrl) {
+        String videoId = youtubeVideoId(videoUrl);
+        if (!videoId.isEmpty()) {
+            WebView player = new WebView(this);
+            player.setBackgroundColor(Color.BLACK);
+            player.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            player.getSettings().setJavaScriptEnabled(true);
+            player.getSettings().setDomStorageEnabled(true);
+            player.getSettings().setMediaPlaybackRequiresUserGesture(true);
+            player.setWebChromeClient(new WebChromeClient());
+            player.setWebViewClient(new WebViewClient());
+            String html = "<!doctype html><html><head><meta name=\"viewport\" "
+                    + "content=\"width=device-width,initial-scale=1\"></head>"
+                    + "<body style=\"margin:0;background:#000\"><iframe "
+                    + "src=\"https://www.youtube-nocookie.com/embed/" + videoId + "?playsinline=1\" "
+                    + "title=\"CyberWise news video\" style=\"width:100%;height:100%;border:0\" "
+                    + "allow=\"accelerometer; encrypted-media; gyroscope; picture-in-picture\" "
+                    + "allowfullscreen></iframe></body></html>";
+            player.loadDataWithBaseURL("https://www.youtube-nocookie.com", html,
+                    "text/html", StandardCharsets.UTF_8.name(), null);
+            addNewsPlayerView(parent, player);
+            return;
+        }
+
+        Uri videoUri = Uri.parse(videoUrl);
+        String path = videoUri.getPath();
+        if ("https".equalsIgnoreCase(videoUri.getScheme()) && path != null
+                && (path.toLowerCase(Locale.ROOT).endsWith(".mp4")
+                || path.toLowerCase(Locale.ROOT).endsWith(".webm"))) {
+            VideoView player = new VideoView(this);
+            MediaController controls = new MediaController(this);
+            controls.setAnchorView(player);
+            player.setMediaController(controls);
+            player.setOnErrorListener((mediaPlayer, what, extra) -> {
+                showMessage("This video could not be played. Check your connection and try again.");
+                return true;
+            });
+            player.setVideoURI(videoUri);
+            addNewsPlayerView(parent, player);
+            return;
+        }
+
+        addText(parent, "This video source cannot be played inside the app.", 13, MUTED, false);
+    }
+
+    private void addNewsPlayerView(LinearLayout parent, View player) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(220));
+        params.bottomMargin = dp(12);
+        parent.addView(player, params);
+    }
+
+    private String youtubeVideoId(String videoUrl) {
+        Uri uri = Uri.parse(videoUrl);
+        if (!"https".equalsIgnoreCase(uri.getScheme())) {
+            return "";
+        }
+        String host = uri.getHost();
+        if (host == null) {
+            return "";
+        }
+        host = host.toLowerCase(Locale.ROOT);
+        String id = "";
+        if ("youtu.be".equals(host)) {
+            List<String> segments = uri.getPathSegments();
+            if (!segments.isEmpty()) {
+                id = segments.get(0);
+            }
+        } else if ("youtube.com".equals(host) || "www.youtube.com".equals(host)
+                || "youtube-nocookie.com".equals(host) || "www.youtube-nocookie.com".equals(host)) {
+            if ("/watch".equals(uri.getPath())) {
+                id = uri.getQueryParameter("v");
+            } else if (uri.getPath() != null && uri.getPath().startsWith("/embed/")) {
+                id = uri.getLastPathSegment();
+            }
+        }
+        return id != null && id.matches("[A-Za-z0-9_-]{11}") ? id : "";
     }
 
     private JSONObject newsItem(String slug) {

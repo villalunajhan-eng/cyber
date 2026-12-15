@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +17,26 @@ let serverOutput = '';
 
 before(async () => {
   directory = await mkdtemp(join(tmpdir(), 'cyberwise-api-'));
+  const database = new DatabaseSync(join(directory, 'test.sqlite'));
+  database.exec(`
+    CREATE TABLE news(
+      id INTEGER PRIMARY KEY,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      content TEXT NOT NULL,
+      source_name TEXT NOT NULL,
+      source_url TEXT NOT NULL,
+      image TEXT NOT NULL DEFAULT '',
+      publication_date TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'draft',
+      topic TEXT NOT NULL DEFAULT 'General',
+      video_url TEXT NOT NULL DEFAULT '',
+      slug TEXT
+    );
+    INSERT INTO news(title,description,content,source_name,source_url,image,publication_date,status,topic,video_url,slug)
+    VALUES('What ransomware does to a device','Ransomware locks files.','Keep a separate backup.','CISA','https://www.cisa.gov/stopransomware','','2026-11-28','published','Ransomware','https://www.youtube.com/watch?v=x56I1ac2xuo','ransomware-lockouts');
+  `);
+  database.close();
   const portProbe = createServer();
   const port = await new Promise((resolve, reject) => {
     portProbe.once('error', reject);
@@ -83,13 +104,39 @@ test('native API shares learner data with the website and protects quiz answers'
   const news = await publicNews.json();
   assert.ok(news.items.some(item => item.topic === 'Phishing' && item.video_url.startsWith('https://')));
   assert.ok(news.topics.some(topic => topic.topic === 'Ransomware' && topic.count >= 1));
+  const ransomware = news.items.find(item => item.slug === 'ransomware-lockouts');
+  assert.equal(ransomware.video_url, 'https://www.youtube.com/watch?v=ckQswR0wAYw');
+  const ransomwarePage = await fetch(`${baseUrl}/news/${ransomware.id}`);
+  const ransomwareHtml = await ransomwarePage.text();
+  assert.match(ransomwareHtml, /youtube-nocookie.com\/embed\/ckQswR0wAYw\?playsinline=1/);
   const phishing = news.items.find(item => item.slug === 'phishing-recognize-and-report');
   const phishingPage = await fetch(`${baseUrl}/news/${phishing.id}`);
   assert.equal(phishingPage.status, 200);
-  assert.match(await phishingPage.text(), /youtube-nocookie.com\/embed\/JlQovysQBn0/);
+  const phishingHtml = await phishingPage.text();
+  assert.match(phishingHtml, /youtube-nocookie.com\/embed\/JlQovysQBn0\?playsinline=1/);
+  assert.doesNotMatch(phishingHtml, /Open video on YouTube/);
+  assert.match(phishingHtml, /class="news-back button" href="\/news"><span aria-hidden="true">&#x2190;<\/span>Back to all news<\/a>/);
   const topicFilter = await fetch(`${baseUrl}/api/v1/news?topic=${encodeURIComponent('Romance scams')}`);
   const romance = await topicFilter.json();
   assert.ok(romance.items.every(item => item.topic === 'Romance scams'));
+  const newsPage = await fetch(`${baseUrl}/news`);
+  assert.equal(newsPage.status, 200);
+  const newsHtml = await newsPage.text();
+  assert.match(newsHtml, /<form class="category-select" method="get" action="\/news">/);
+  assert.match(newsHtml, /<select id="news-topic" name="topic" data-news-topic>/);
+  assert.match(newsHtml, /<script src="\/news\.js\?v=topic-auto-apply-v1" defer><\/script>/);
+  assert.doesNotMatch(newsHtml, />Apply<\/button>/);
+  assert.match(newsHtml, /Recent coverage/);
+  assert.match(newsHtml, /7 more stories/);
+  const newsScript = await fetch(`${baseUrl}/news.js`);
+  assert.equal(newsScript.status, 200);
+  const romanceNewsPage = await fetch(`${baseUrl}/news?topic=${encodeURIComponent('Romance scams')}`);
+  const romanceNewsHtml = await romanceNewsPage.text();
+  assert.match(romanceNewsHtml, /<option value="Romance scams" selected>Romance scams \(\d+\)<\/option>/);
+  assert.match(romanceNewsHtml, /Stories in this topic/);
+  assert.match(romanceNewsHtml, /1 story/);
+  assert.match(romanceNewsHtml, /Romance scams start as a relationship/);
+  assert.doesNotMatch(romanceNewsHtml, /class="featured-story"/);
 
   const website = await fetch(`${baseUrl}/`);
   assert.equal(website.status, 200);

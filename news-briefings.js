@@ -19,7 +19,7 @@ export const NEWS_BRIEFINGS = [
     content: 'Ransomware usually starts with a malicious attachment, a fake download, or a weak remote-access setup. Once it runs, people can lose photos, schoolwork, and business records.\n\nKeep software updates on, be careful with unexpected files, and keep a backup that is not always connected to the device. A separate backup is what lets you recover without paying a criminal.\n\nIf a device is locked, disconnect it from the network and get help from someone you trust or from local cyber incident support. Paying does not guarantee the files come back.',
     source_name: 'CISA',
     source_url: 'https://www.cisa.gov/stopransomware',
-    video_url: 'https://www.youtube.com/watch?v=x56I1ac2xuo',
+    video_url: 'https://www.youtube.com/watch?v=ckQswR0wAYw',
     image: '',
     publication_date: '2026-11-28'
   },

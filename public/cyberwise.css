@@ -1246,6 +1246,17 @@ body.auth-body:has(form[action="/login"]) form[action="/demo-login"] button:afte
 .quiz-coach-message{margin:0;color:#435746;font-size:.77rem;line-height:1.45}
 .quiz-coach-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
 .quiz-coach-status{flex:1;color:#788774;font-size:.61rem}
+.reading .news-back{display:inline-flex;align-items:center;gap:8px;margin:0 0 22px;padding:10px 16px;border:1px solid #315d31;border-radius:12px;background:#173d2b;color:#fff;font-size:.84rem;font-weight:800;box-shadow:0 4px 0 #0f2d20}
+.reading .news-back span{font-size:1.15rem;line-height:1}
+.reading .news-back:hover{background:#245635;color:#fff;transform:translateY(-1px)}
+.reading .news-back:focus-visible{outline:3px solid #78b95f;outline-offset:3px}
+.category-select{display:none}
+.category-select label{display:block;margin-bottom:6px;color:#4b7f35;font-size:.7rem;font-weight:750}
+.category-select select{width:100%;padding:10px 12px;border:1px solid #d5e8c9;border-radius:12px;background:#fff;color:#29442c;font:inherit;font-size:.78rem}
+@media(max-width:760px){
+ .category-chips{display:none}
+ .category-select{display:block}
+}
 .quiz-voice-toggle,.quiz-result-listen,.quiz-question-listen{border:1px solid #cfe2c5;border-radius:99px;background:#fff;color:#315b2d;padding:7px 11px;font:700 .65rem Inter,"Segoe UI",sans-serif;cursor:pointer;transition:background .16s ease,border-color .16s ease,transform .16s ease}
 .quiz-coach button.quiz-voice-toggle,.quiz-coach button.quiz-result-listen,.quiz-form button.quiz-question-listen{color:#315b2d!important;-webkit-text-fill-color:#315b2d!important;text-shadow:none!important;opacity:1!important}
 .quiz-voice-toggle:hover,.quiz-result-listen:hover,.quiz-question-listen:hover{border-color:#8fca70;background:#f3faef}
