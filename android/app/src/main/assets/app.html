@@ -23,7 +23,7 @@
     html.quiz-mode-active .offline-notice{display:none!important}
     html.quiz-mode-active .app-frame,html.quiz-mode-active .app-frame main{width:100%!important;height:100vh;height:100dvh;min-height:0!important;overflow:hidden!important}
     html.quiz-mode-active .quiz-screen{height:100vh!important;height:100dvh!important;min-height:0!important;overflow:hidden!important;gap:0}
-    html.quiz-mode-active .quiz-screen .quiz-header-actions{display:flex!important;position:relative;z-index:2;align-items:center;flex:none;min-height:28px;margin:0 0 clamp(3px,.7vh,7px)!important}
+    html.quiz-mode-active .quiz-screen .quiz-header-actions{display:flex!important;position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:calc(env(safe-area-inset-left,0px) + 8px);z-index:10000;align-items:center;flex:none;min-height:28px;margin:0!important}
     html.quiz-mode-active .quiz-screen .quiz-exit-link{display:inline-flex!important;align-items:center;justify-content:center;padding:5px 11px!important;border:1px solid #cfe2c5;border-radius:999px;background:#fff;color:#315b2d!important;font-size:clamp(.62rem,1.5vh,.8rem)!important;font-weight:800;line-height:1.1}
     html.quiz-mode-active .quiz-screen .quiz-form{min-height:0!important;overflow:hidden!important}
     html.quiz-mode-active .quiz-screen .quiz-form fieldset:not([hidden]){min-height:0!important;overflow:hidden!important;padding:clamp(6px,1.3vh,12px) clamp(8px,1.4vw,16px)!important}
