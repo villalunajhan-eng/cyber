@@ -2,6 +2,7 @@
   const form = document.querySelector('.quiz-form');
   const result = document.querySelector('.result');
   if (!form && !result) return;
+  if (document.querySelector('.quiz-coach')) return;
 
   const supported = typeof window.speechSynthesis !== 'undefined'
     && typeof window.SpeechSynthesisUtterance !== 'undefined';
@@ -42,12 +43,15 @@
   const voiceToggle = coach.querySelector('[data-voice-toggle]');
   const listenButtons = [];
   const emotionNames = ['frustrated', 'cheering', 'sad', 'surprised', 'excited', 'confused'];
+  const incorrectOpeners = [
+    'Oof, that one was sneaky!',
+    'Yikes, let us unpack this one.',
+    'Whoops, here is the clue to remember.',
+    'Oh, tricky one! Let us review it together.',
+  ];
   let riveInstance;
   let riveInputs = [];
-  let recordedAudio;
-  let recordedAudioSource;
-  let recordedAudioAnalyser;
-  let recordedAudioSamples;
+  let riveAnimationName;
 
   function matchesRiveInput(input, patterns) {
     const name = input.name?.toLowerCase() || '';
@@ -65,42 +69,37 @@
   }
 
   function initializeRive() {
-    if (!window.rive || !face instanceof HTMLCanvasElement) return;
+    if (!window.rive || !(face instanceof HTMLCanvasElement)) return;
     try {
       window.rive.RuntimeLoader?.setWasmUrl('/rive.wasm');
       riveInstance = new window.rive.Rive({
-        src: '/untitled.riv',
+        src: '/untitled.riv?v=quiz-mascot-v2',
         canvas: face,
         artboard: 'Turtle Mascot',
-        stateMachine: 'Talking',
+        stateMachine: 'State Machine 1',
         autoplay: true,
+        layout: new window.rive.Layout({
+          fit: window.rive.Fit.Cover,
+          alignment: window.rive.Alignment.BottomCenter,
+        }),
         onLoad: () => {
           riveInstance.resizeDrawingSurfaceToCanvas();
           const machines = riveInstance.stateMachineNames || [];
+          riveAnimationName = machines.find((name) => /talk/i.test(name))
+            || machines[0]
+            || (riveInstance.animationNames || []).find((name) => /talk/i.test(name))
+            || (riveInstance.animationNames || [])[0];
           riveInputs = machines.flatMap((name) =>
             riveInstance.stateMachineInputs(name) || []
           );
-          const viewModel = riveInstance.viewModelCount > 0
-            ? riveInstance.defaultViewModel()
-            : null;
-          let viewProperties = [];
-          if (viewModel) {
-            const instance = viewModel.instance();
-            riveInstance.bindViewModelInstance(instance);
-            viewProperties = viewModel.properties.map((property) => ({
-              name: property.name,
-              type: property.type,
-            }));
-          }
           window.__cyberwiseRive = {
             artboards: riveInstance.contents?.artboards?.map((artboard) => artboard.name) || [],
             stateMachines: machines,
             inputs: riveInputs.map((input) => ({ name: input.name, type: input.constructor?.name || typeof input.value })),
-            viewModel: viewModel?.name || null,
-            properties: viewProperties,
             instance: riveInstance,
           };
           setRiveInput(['idle', 'breath', 'blink'], true);
+          setMouth(currentMouth);
         },
         onLoadError: (error) => {
           console.error('Unable to load the CyberWise Rive mascot.', error);
@@ -117,10 +116,20 @@
   function setMouth(frame) {
     currentMouth = ((frame % 6) + 6) % 6;
     setRiveInput(['viseme', 'mouth'], currentMouth);
-    if (coach.classList.contains('has-emotion') && !coach.classList.contains('is-speaking')) return;
-    const column = currentMouth % 3;
-    const row = Math.floor(currentMouth / 3);
-    face.style.backgroundPosition = `${column * 50}% ${row * 100}%`;
+  }
+
+  function mouthForRhubarbShape(shape) {
+    return ({
+      A: 0,
+      B: 2,
+      C: 2,
+      D: 1,
+      E: 3,
+      F: 2,
+      G: 2,
+      H: 2,
+      X: 0,
+    })[shape] ?? 0;
   }
 
   function setMessage(text) {
@@ -143,9 +152,9 @@
 
   function setSpeaking(isSpeaking) {
     coach.classList.toggle('is-speaking', isSpeaking);
-    if (riveInstance) {
-      if (isSpeaking) riveInstance.play('Talking');
-      else riveInstance.pause('Talking');
+    if (riveInstance && riveAnimationName) {
+      if (isSpeaking) riveInstance.play(riveAnimationName);
+      else riveInstance.pause(riveAnimationName);
     }
     setRiveInput(['speaking', 'talking', 'voice'], isSpeaking);
     if (!isSpeaking) setRiveInput(['viseme', 'mouth'], 0);
@@ -164,11 +173,6 @@
       activeAudioSource.onended = null;
       activeAudioSource.stop();
       activeAudioSource = undefined;
-    }
-    if (recordedAudio) {
-      recordedAudio.pause();
-      recordedAudio.currentTime = 0;
-      recordedAudio.onended = null;
     }
     if (supported) window.speechSynthesis.cancel();
     setSpeaking(false);
@@ -275,6 +279,9 @@
   }
 
   async function requestVoiceClip(text, controller) {
+    if (window.CyberWiseApp?.request) {
+      return window.CyberWiseApp.request('POST', '/api/v1/quiz/speech', { text });
+    }
     const response = await fetch('/quiz/speech', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -282,69 +289,8 @@
       signal: controller.signal,
     });
     const clip = await response.json();
-    if (!response.ok) throw new Error(clip.error || 'ElevenLabs speech could not be generated.');
+    if (!response.ok) throw new Error(clip.error || 'Speech could not be generated.');
     return clip;
-  }
-
-  async function playQuestionOneFeedbackRecording() {
-    if (!voiceEnabled) return;
-    cancelSpeech();
-    const run = speechRun;
-    try {
-      recordedAudio ||= new Audio('/quiz-level-1-question-1.mp3');
-      recordedAudio.preload = 'auto';
-      recordedAudio.currentTime = 0;
-      const context = prepareAudioContext();
-      if (context) {
-        if (context.state === 'suspended') await context.resume();
-        if (!recordedAudioSource) {
-          recordedAudioSource = context.createMediaElementSource(recordedAudio);
-          recordedAudioAnalyser = context.createAnalyser();
-          recordedAudioAnalyser.fftSize = 256;
-          recordedAudioSamples = new Uint8Array(recordedAudioAnalyser.fftSize);
-          recordedAudioSource.connect(recordedAudioAnalyser);
-          recordedAudioAnalyser.connect(context.destination);
-        }
-      }
-
-      await recordedAudio.play();
-      if (run !== speechRun) {
-        recordedAudio.pause();
-        return;
-      }
-      setSpeaking(true);
-      status.textContent = 'Playing the recorded Filipino feedback.';
-      let fallbackFrame = 0;
-      const animate = () => {
-        if (run !== speechRun || recordedAudio.paused || recordedAudio.ended) return;
-        if (recordedAudioAnalyser && recordedAudioSamples) {
-          recordedAudioAnalyser.getByteTimeDomainData(recordedAudioSamples);
-          const amplitude = Math.sqrt(recordedAudioSamples.reduce((sum, sample) => {
-            const centered = (sample - 128) / 128;
-            return sum + centered * centered;
-          }, 0) / recordedAudioSamples.length);
-          setMouth(amplitude < 0.018 ? 0
-            : amplitude < 0.045 ? 1
-              : amplitude < 0.09 ? 2
-                : amplitude < 0.16 ? 3 : 4);
-        } else {
-          setMouth([0, 2, 4, 1, 3][fallbackFrame++ % 5]);
-        }
-        audioSyncFrame = window.requestAnimationFrame(animate);
-      };
-      recordedAudio.onended = () => {
-        if (run !== speechRun) return;
-        if (audioSyncFrame) window.cancelAnimationFrame(audioSyncFrame);
-        audioSyncFrame = undefined;
-        setSpeaking(false);
-        status.textContent = 'Voice ready.';
-      };
-      audioSyncFrame = window.requestAnimationFrame(animate);
-    } catch (error) {
-      if (run !== speechRun) return;
-      setSpeaking(false);
-      status.textContent = `Could not play the recorded question voice: ${error.message}`;
-    }
   }
 
   async function playTimedClip(clip, run) {
@@ -357,7 +303,12 @@
     const buffer = await context.decodeAudioData(bytes.buffer);
     if (run !== speechRun) return;
 
-    const { characters, character_start_times_seconds: starts, character_end_times_seconds: ends } = clip.alignment;
+    const mouthCues = clip.mouth_cues;
+    const alignment = clip.alignment;
+    if (!Array.isArray(mouthCues) && !alignment) {
+      throw new Error('Speech response did not include lip-sync timing.');
+    }
+    const { characters, character_start_times_seconds: starts, character_end_times_seconds: ends } = alignment || {};
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.connect(context.destination);
@@ -370,13 +321,21 @@
     const animate = () => {
       if (run !== speechRun) return;
       const currentTime = context.currentTime - startTime;
-      while (characterIndex < ends.length && currentTime >= ends[characterIndex]) characterIndex += 1;
-      if (characterIndex < characters.length
-        && currentTime >= starts[characterIndex]
-        && currentTime < ends[characterIndex]) {
-        setMouth(mouthForWord(characters[characterIndex]));
+      if (Array.isArray(mouthCues)) {
+        while (characterIndex < mouthCues.length && currentTime >= mouthCues[characterIndex].end) characterIndex += 1;
+        const cue = mouthCues[characterIndex];
+        setMouth(cue && currentTime >= cue.start && currentTime < cue.end
+          ? mouthForRhubarbShape(cue.value)
+          : 0);
       } else {
-        setMouth(0);
+        while (characterIndex < ends.length && currentTime >= ends[characterIndex]) characterIndex += 1;
+        if (characterIndex < characters.length
+          && currentTime >= starts[characterIndex]
+          && currentTime < ends[characterIndex]) {
+          setMouth(mouthForWord(characters[characterIndex]));
+        } else {
+          setMouth(0);
+        }
       }
       if (currentTime < buffer.duration) audioSyncFrame = window.requestAnimationFrame(animate);
     };
@@ -410,7 +369,8 @@
       });
     }
 
-    const chunks = text.match(/[^.!?]+[.!?]*/g)?.map((chunk) => chunk.trim()).filter(Boolean) || [text];
+    const sentences = text.match(/[^.!?]+[.!?]*/g)?.map((chunk) => chunk.trim()).filter(Boolean) || [text];
+    const chunks = text.length <= 3000 ? [text] : sentences;
     const settle = (promise) => promise.then(
       (clip) => ({ clip }),
       (error) => ({ error }),
@@ -464,81 +424,83 @@
     coach.append(voiceToggle);
     quizScreen?.insertBefore(quizActions, form);
 
-    const gate = document.createElement('div');
-    gate.className = 'quiz-mode-gate';
-    gate.setAttribute('role', 'dialog');
-    gate.setAttribute('aria-modal', 'true');
-    gate.setAttribute('aria-labelledby', 'quiz-mode-title');
-    gate.innerHTML = `
-      <section class="quiz-mode-card">
-        <p class="quiz-mode-kicker">QUIZ MODE</p>
-        <h2 id="quiz-mode-title">Ready for your challenge?</h2>
-        <p>Start in full screen and turn your device sideways. Your mascot will stay with you in the corner while you play.</p>
-        <button class="quiz-mode-start" type="button" data-start-quiz-mode>Enter full-screen quiz</button>
-        <a class="quiz-mode-cancel" href="/quiz">Cancel and return to courses</a>
-        <p class="quiz-mode-status" data-quiz-mode-status role="status" aria-live="polite"></p>
-      </section>
-    `;
-    document.body.append(gate);
-    gate.querySelector('.quiz-mode-cancel').addEventListener('click', confirmQuizExit);
+    if (!window.CyberWiseNative) {
+      const gate = document.createElement('div');
+      gate.className = 'quiz-mode-gate';
+      gate.setAttribute('role', 'dialog');
+      gate.setAttribute('aria-modal', 'true');
+      gate.setAttribute('aria-labelledby', 'quiz-mode-title');
+      gate.innerHTML = `
+        <section class="quiz-mode-card">
+          <p class="quiz-mode-kicker">QUIZ MODE</p>
+          <h2 id="quiz-mode-title">Ready for your challenge?</h2>
+          <p>Start in full screen and turn your device sideways. Your mascot will stay with you in the corner while you play.</p>
+          <button class="quiz-mode-start" type="button" data-start-quiz-mode>Enter full-screen quiz</button>
+          <a class="quiz-mode-cancel" href="/quiz">Cancel and return to courses</a>
+          <p class="quiz-mode-status" data-quiz-mode-status role="status" aria-live="polite"></p>
+        </section>
+      `;
+      document.body.append(gate);
+      gate.querySelector('.quiz-mode-cancel').addEventListener('click', confirmQuizExit);
 
-    const pageContent = [...document.body.children].filter((element) => element !== gate);
-    const startQuizMode = gate.querySelector('[data-start-quiz-mode]');
-    const modeStatus = gate.querySelector('[data-quiz-mode-status]');
-    let wasQuizModeActive = false;
+      const pageContent = [...document.body.children].filter((element) => element !== gate);
+      const startQuizMode = gate.querySelector('[data-start-quiz-mode]');
+      const modeStatus = gate.querySelector('[data-quiz-mode-status]');
+      let wasQuizModeActive = false;
 
-    function updateQuizMode() {
-      const fullscreen = Boolean(document.fullscreenElement);
-      const landscape = window.matchMedia('(orientation: landscape)').matches;
-      const active = fullscreen && landscape;
-      document.documentElement.classList.toggle('quiz-mode-active', active);
-      gate.hidden = active;
-      pageContent.forEach((element) => {
-        element.inert = !active;
+      function updateQuizMode() {
+        const fullscreen = Boolean(document.fullscreenElement);
+        const landscape = window.matchMedia('(orientation: landscape)').matches;
+        const active = fullscreen && landscape;
+        document.documentElement.classList.toggle('quiz-mode-active', active);
+        gate.hidden = active;
+        pageContent.forEach((element) => {
+          element.inert = !active;
+        });
+        if (active && !wasQuizModeActive) {
+          form.querySelector('.quiz-question-listen')?.focus({ preventScroll: true });
+        } else if (!active && wasQuizModeActive) {
+          startQuizMode.focus({ preventScroll: true });
+        }
+        wasQuizModeActive = active;
+        startQuizMode.textContent = fullscreen ? 'Start in landscape' : 'Enter full-screen quiz';
+        modeStatus.textContent = !fullscreen
+          ? 'Full screen is required before you can answer.'
+          : !landscape
+            ? 'Full screen is on. Rotate your device to landscape to begin.'
+            : '';
+      }
+
+      startQuizMode.addEventListener('click', async () => {
+        try {
+          if (!document.fullscreenElement) {
+            if (!document.fullscreenEnabled || !document.documentElement.requestFullscreen) {
+              modeStatus.textContent = 'This browser does not support full-screen quiz mode. Try a current desktop or mobile browser.';
+              return;
+            }
+            await document.documentElement.requestFullscreen();
+          }
+
+          const orientation = window.screen?.orientation;
+          if (orientation && typeof orientation.lock === 'function') {
+            try {
+              await orientation.lock('landscape');
+            } catch {
+              modeStatus.textContent = 'Rotate your device to landscape to continue.';
+            }
+          }
+          updateQuizMode();
+        } catch {
+          modeStatus.textContent = 'Full screen was blocked. Allow it in your browser, then try again.';
+        }
       });
-      if (active && !wasQuizModeActive) {
-        form.querySelector('.quiz-question-listen')?.focus({ preventScroll: true });
-      } else if (!active && wasQuizModeActive) {
-        startQuizMode.focus({ preventScroll: true });
-      }
-      wasQuizModeActive = active;
-      startQuizMode.textContent = fullscreen ? 'Start in landscape' : 'Enter full-screen quiz';
-      modeStatus.textContent = !fullscreen
-        ? 'Full screen is required before you can answer.'
-        : !landscape
-          ? 'Full screen is on. Rotate your device to landscape to begin.'
-          : '';
+
+      document.addEventListener('fullscreenchange', updateQuizMode);
+      window.addEventListener('resize', updateQuizMode);
+      window.screen?.orientation?.addEventListener?.('change', updateQuizMode);
+      updateQuizMode();
+      if (!document.fullscreenElement) startQuizMode.focus({ preventScroll: true });
     }
-
-    startQuizMode.addEventListener('click', async () => {
-      try {
-        if (!document.fullscreenElement) {
-          if (!document.fullscreenEnabled || !document.documentElement.requestFullscreen) {
-            modeStatus.textContent = 'This browser does not support full-screen quiz mode. Try a current desktop or mobile browser.';
-            return;
-          }
-          await document.documentElement.requestFullscreen();
-        }
-
-        const orientation = window.screen?.orientation;
-        if (orientation && typeof orientation.lock === 'function') {
-          try {
-            await orientation.lock('landscape');
-          } catch {
-            modeStatus.textContent = 'Rotate your device to landscape to continue.';
-          }
-        }
-        updateQuizMode();
-      } catch {
-        modeStatus.textContent = 'Full screen was blocked. Allow it in your browser, then try again.';
-      }
-    });
-
-    document.addEventListener('fullscreenchange', updateQuizMode);
-    window.addEventListener('resize', updateQuizMode);
-    window.screen?.orientation?.addEventListener?.('change', updateQuizMode);
-    updateQuizMode();
-    if (!document.fullscreenElement) startQuizMode.focus({ preventScroll: true });
 
     setMessage('Hi! I can read each question aloud and cheer you on as you answer.');
     form.parentNode.insertBefore(coach, form);
@@ -588,43 +550,51 @@
       setReaction('');
       setMessage('Checking your answer.');
       try {
-        const response = await fetch(answerCheckUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({
-            csrf: csrfToken,
-            question_id: input.name.slice(2),
-            answer: input.value,
-          }),
-          signal: request.controller.signal,
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || 'Could not check that answer.');
+        let result;
+        if (window.CyberWiseApp?.request) {
+          const quizId = form.dataset.quizId || /\/quiz\/(\d+)\/submit$/.exec(form.action)?.[1];
+          if (!quizId) throw new Error('Could not identify this quiz.');
+          result = await window.CyberWiseApp.request('POST',
+            `/api/v1/quizzes/${quizId}/answer-check`, {
+              question_id: Number(input.name.slice(2)),
+              answer: input.value,
+            });
+        } else {
+          const response = await fetch(answerCheckUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              csrf: csrfToken,
+              question_id: input.name.slice(2),
+              answer: input.value,
+            }),
+            signal: request.controller.signal,
+          });
+          result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'Could not check that answer.');
+        }
         if (pendingChecks.get(fieldset) !== request
           || fieldset.querySelector('input[type="radio"]:checked')?.value !== request.answer) return;
         const reaction = result.isCorrect ? 'correct' : 'incorrect';
-        const isQuestionOneFeedback = !result.isCorrect && input.name === 'q_1';
         const responseText = result.isCorrect
           ? `Nice catch! That's correct. ${result.explanation}`
-          : isQuestionOneFeedback
-            ? 'Malapit na! Ang tamang sagot ay B: Ginamit ang computer bilang kasangkapan sa paggawa ng krimeng pinadali ng teknolohiya. Maaaring magsilbing kasangkapan ang teknolohiya sa isang tradisyonal na krimen. Ang mga pangyayari at mga elemento ng batas pa rin ang nagtatakda kung anong krimen ang naaangkop.'
-            : `Oof, that one was sneaky! The correct answer is ${result.correctAnswer} ${result.explanation}`;
+          : `${incorrectOpeners[Math.floor(Math.random() * incorrectOpeners.length)]} The best answer is ${result.correctAnswer}. ${result.explanation}`;
         feedback.dataset.state = reaction;
-        feedback.lang = isQuestionOneFeedback ? 'fil' : 'en';
+        feedback.lang = 'en';
         feedback.textContent = responseText;
         feedback.hidden = false;
         setReaction(result.isCorrect ? 'cheering' : 'frustrated');
-        message.lang = isQuestionOneFeedback ? 'fil' : 'en';
+        message.lang = 'en';
         setMessage(responseText);
-        if (isQuestionOneFeedback) playQuestionOneFeedbackRecording();
-        else speak(responseText);
+        speak(responseText);
       } catch (error) {
         if (error.name === 'AbortError' || pendingChecks.get(fieldset) !== request) return;
-        feedback.dataset.state = 'error';
-        feedback.textContent = error.message || 'Could not check your answer. Please try again.';
+        feedback.dataset.state = 'unavailable';
+        feedback.textContent = 'Answer feedback is unavailable right now. Keep going and submit the quiz to see your results.';
         feedback.hidden = false;
-        setMessage(feedback.textContent);
+        setMessage('I cannot check that answer right now. Keep going, and I will review your results when you submit the quiz.');
         setReaction('confused');
+        speak(message.textContent);
       } finally {
         if (pendingChecks.get(fieldset) === request) pendingChecks.delete(fieldset);
       }
@@ -745,6 +715,34 @@
       speak(summary);
     });
     coach.querySelector('.quiz-coach-controls').append(resultButton);
+
+    const missedReviews = [...document.querySelectorAll('.answer-review.is-incorrect')];
+    if (missedReviews.length) {
+      const missedFeedback = missedReviews.map((review) => {
+        const number = review.querySelector('.review-label span')?.textContent.match(/\d+/)?.[0] || '';
+        const bestAnswer = [...review.querySelectorAll(':scope > p')][1]?.querySelector('b')?.textContent.trim() || '';
+        const explanation = review.querySelector('.why-box p')?.textContent.trim() || '';
+        const prefix = incorrectOpeners[Math.floor(Math.random() * incorrectOpeners.length)];
+        return `Question ${number}. ${prefix} The best answer is ${bestAnswer}. ${explanation}`;
+      }).join(' ');
+      const missedAnswersButton = document.createElement('button');
+      missedAnswersButton.className = 'quiz-result-listen';
+      missedAnswersButton.type = 'button';
+      missedAnswersButton.textContent = `Hear ${missedReviews.length} missed answer${missedReviews.length === 1 ? '' : 's'}`;
+      missedAnswersButton.setAttribute('aria-label', 'Hear explanations for incorrect answers in question order');
+      missedAnswersButton.addEventListener('click', () => {
+        setReaction('frustrated');
+        setMessage('Reviewing your missed answers in question order.');
+        speak(missedFeedback);
+      });
+      coach.querySelector('.quiz-coach-controls').append(missedAnswersButton);
+      window.setTimeout(() => {
+        if (!voiceEnabled || !result.isConnected) return;
+        setReaction('frustrated');
+        setMessage('Reviewing your missed answers in question order.');
+        speak(missedFeedback);
+      }, 500);
+    }
   }
 
   setVoiceEnabled(true);

@@ -21,11 +21,9 @@ The administrator is created only when that email does not already exist. Change
 
 ## Android app
 
-The Android APK is a native learner app that connects to the same hosted CyberWise backend and learner database as the admin website. Learners use the Android app for accounts, courses, quizzes, guides, news, progress, and profiles; admins continue to manage content and users on the website.
+The Android APK bundles the website's public resources from `public` and displays its learner screens in a local WebView. Rebuild the APK after changing website resources to include the updates. Account registration and sign-in use the CyberWise API; account credentials are not saved for offline sign-in. A no-account guest option is available offline; guest sessions are temporary, start at the first course level, and do not save quiz answers or progress. Registered learners need an internet connection to sign in and submit scored quizzes. PvP and the leaderboard require internet access; administrators continue to manage content and users on the website.
 
-Learners can create or sign in to a saved on-device account and take the bundled course quizzes offline. Credentials are verified locally with a salted PBKDF2 hash; passwords and the server session token are encrypted with an Android Keystore key. Selected answers are stored in app-private SQLite without calculating a score. When connectivity returns, the app verifies or creates the matching server account, submits attempts only for the active signed-in account, and the server checks the current question versions, calculates scores, and records validated progress in the shared database. A matching existing email or username requires successful sign-in before local progress is associated with it. Unvalidated attempts do not unlock later levels. Guides and news are available offline after they have been loaded once for that account. PvP and its leaderboard require an internet connection.
-
-Deploy the latest server code before using this APK; it depends on the `/api/v1` JSON endpoints, including offline-attempt synchronization at `/api/v1/sync/attempts`.
+The app's API endpoint is configured in `android/app/src/main/java/com/cyberwise/app/ApiClient.java`. The APK does not load website pages from Render.
 
 On Windows, build a debug APK with:
 
@@ -36,9 +34,23 @@ cd android
 
 The APK is written to `android\app\build\outputs\apk\debug\app-debug.apk`.
 
-### Optional ElevenLabs mascot speech
+### Quiz mascot speech and lip sync
 
-Set `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` in the server environment before starting the app. `ELEVENLABS_MODEL_ID` is optional and defaults to `eleven_multilingual_v2`. Keep the API key server-side; quiz narration and explanations are sent to ElevenLabs only when spoken. Without these settings, the coach uses browser speech when available.
+The quiz mascot uses the Rive animation in `public/untitled.riv`. To generate speech on the server with [Kokoro](https://github.com/hexgrad/kokoro) and align mouth shapes with [Rhubarb Lip Sync](https://github.com/DanielSWolf/rhubarb-lip-sync), install Python 3, Kokoro's dependencies, eSpeak NG, and the Rhubarb command-line binary.
+
+On Windows, install eSpeak NG and Rhubarb for Windows, then run:
+
+```powershell
+python -m pip install -r requirements-kokoro.txt
+$env:KOKORO_ENABLED = "1"
+$env:KOKORO_PYTHON = "python"
+$env:RHUBARB_PATH = "C:\tools\rhubarb\rhubarb.exe"
+npm.cmd start
+```
+
+For Render, deploy the included `Dockerfile` so the service installs Python, eSpeak NG, Kokoro, and the Linux Rhubarb binary together. Render's Docker runtime uses the repository Dockerfile; keep `KOKORO_ENABLED=1`, `KOKORO_PYTHON=/opt/kokoro/bin/python`, and `RHUBARB_PATH=/usr/local/bin/rhubarb` set on the service if overriding the image defaults. Kokoro downloads model weights when speech is first requested, so the first response can take longer than later responses.
+
+Kokoro is loaded when speech is first requested and then stays warm in a worker process. When Kokoro is disabled, the existing server-side ElevenLabs provider can still be used by setting `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID`; if neither provider is configured, the quiz coach falls back to browser speech when available. Wrong-answer reactions use short, playful phrases followed by the explanation, and the coach reads missed answers in question order.
 
 ## Included workflows
 
@@ -49,7 +61,7 @@ Set `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` in the server environment bef
 - Server-side score calculation and saved quiz results, with database-backed reports and activity history.
 - An 11-level cybercrime learning path seeded from the supplied study material. Each level has five questions, grows more applied, and requires an 80% score to unlock the next level. The first pass awards 100 XP; replaying a cleared level does not award XP again.
 - Learner profile levels unlock avatars, starting with Regular Civilian at Level 1. The PvP mode remains locked, with its future question bank drawn from the same course levels.
-- Quizzes start in full-screen landscape mode with an 80/20 split between questions and the mascot. The full-screen view hides introductory course text, shows one question at a time, and expands answer choices to use the available height. The mascot sits at the bottom of its panel, with the voice toggle below it. Each selected answer is checked server-side; the mascot uses the supplied emotion poses, reacts, and explains the correct answer immediately. When configured, ElevenLabs speech includes character timing that drives mouth frames from the audio playback clock; browser speech remains the fallback. Short landscape screens use a compact layout to keep controls visible, with scrolling inside the question as a fallback. Learners can exit to the course list; leaving after answering asks for confirmation because answers are discarded.
-- Level 1, Question 1 shows supportive Filipino feedback when answered incorrectly and plays the supplied Sean squeaky-voice MP3. The Rive `mouthShape` input follows the recording's live audio amplitude; this is audio-synchronized mouth movement, not phoneme-aligned lip sync.
+- Quizzes start in full-screen landscape mode with an 80/20 split between questions and the mascot. The full-screen view shows one question at a time. Each selected answer is checked server-side; the mascot reacts and explains the answer. When Kokoro and Rhubarb are configured, generated speech drives synchronized Rive mouth cues. Browser speech remains the fallback. Learners can exit to the course list; leaving after answering asks for confirmation because answers are discarded.
+- The quiz coach uses the supplied Rive mascot without quiz-specific sprite images. When configured, Kokoro generates spoken feedback and Rhubarb provides synchronized mouth cues for incorrect answers.
 
 The course levels are seeded automatically when the app starts. Administrators can also publish their own guides and news and add extra practice quizzes from the admin navigation.

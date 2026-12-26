@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f8ef">
+  <title>CyberWise</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="/assets/cyberwise.css">
+  <style>
+    #app{min-height:100vh}
+    body.start-learning-body{display:block;width:100%;height:100vh;min-height:100vh;margin:0;overflow:hidden;background:#123718 url('/cyberwise-start-background-v2.jpeg') center center/cover no-repeat}
+    body.start-learning-body #app>.start-learning-overlay{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;position:fixed;inset:62% 0 auto;width:100%;height:auto;max-height:none;margin:0;padding:0 22px;overflow:visible;transform:none;border:0;border-radius:0;background:transparent;box-shadow:none;gap:10px;color:#fff;text-align:center}
+    body.start-learning-body #app>.start-learning-overlay:before,body.start-learning-body #app>.start-learning-overlay:after{display:none}
+    body.start-learning-body #app>.start-learning-overlay,body.start-learning-body #app>.start-learning-overlay *{font-family:Arial,Helvetica,sans-serif}
+    body.start-learning-body #app>.start-learning-overlay h1,body.start-learning-body #app>.start-learning-overlay>p{width:100%;text-align:center}
+    body.start-learning-body #app>.start-learning-overlay>a{display:flex;align-items:center;justify-content:center;width:min(100%,330px);text-align:center}
+    @media(max-width:640px){body.start-learning-body #app>.start-learning-overlay{inset:61% 0 auto}}
+    .app-error{max-width:720px;margin:32px auto;padding:16px 20px;border-radius:10px;background:#fff0ed;color:#9b382f}
+    html.native-guest-quiz .quiz-coach,html.native-guest-quiz .quiz-mode-gate{display:none!important}
+    html.native-guest-quiz .quiz-screen{width:100%!important;height:100vh;height:100dvh;min-height:0;max-width:none!important;margin:0!important;padding:clamp(8px,2vh,16px) clamp(10px,2vw,22px)!important}
+    html.quiz-mode-active,html.quiz-mode-active body{width:100%;height:100vh;height:100dvh;min-height:0;overflow:hidden!important;overscroll-behavior:none}
+    html.quiz-mode-active .offline-notice{display:none!important}
+    html.quiz-mode-active .app-frame,html.quiz-mode-active .app-frame main{width:100%!important;height:100vh;height:100dvh;min-height:0!important;overflow:hidden!important}
+    html.quiz-mode-active .quiz-screen{height:100vh!important;height:100dvh!important;min-height:0!important;overflow:hidden!important;gap:0}
+    html.quiz-mode-active .quiz-screen .quiz-header-actions{display:flex!important;position:relative;z-index:2;align-items:center;flex:none;min-height:28px;margin:0 0 clamp(3px,.7vh,7px)!important}
+    html.quiz-mode-active .quiz-screen .quiz-exit-link{display:inline-flex!important;align-items:center;justify-content:center;padding:5px 11px!important;border:1px solid #cfe2c5;border-radius:999px;background:#fff;color:#315b2d!important;font-size:clamp(.62rem,1.5vh,.8rem)!important;font-weight:800;line-height:1.1}
+    html.quiz-mode-active .quiz-screen .quiz-form{min-height:0!important;overflow:hidden!important}
+    html.quiz-mode-active .quiz-screen .quiz-form fieldset:not([hidden]){min-height:0!important;overflow:hidden!important;padding:clamp(6px,1.3vh,12px) clamp(8px,1.4vw,16px)!important}
+    html.quiz-mode-active .quiz-screen .quiz-form legend{font-size:clamp(.72rem,2.1vh,1.12rem)!important;line-height:1.15!important;margin-bottom:clamp(3px,.7vh,7px)}
+    html.quiz-mode-active .quiz-screen .quiz-question-progress{margin:0 0 clamp(3px,.7vh,7px)!important;font-size:clamp(.62rem,1.6vh,.82rem)!important;line-height:1.1}
+    html.quiz-mode-active .quiz-screen .quiz-question-listen{padding:3px 7px!important;margin:1px 0 4px!important;font-size:clamp(.55rem,1.3vh,.72rem)!important}
+    html.quiz-mode-active .quiz-screen .quiz-form .choice{min-height:0!important;padding:clamp(3px,.8vh,8px) clamp(5px,.8vw,10px)!important;font-size:clamp(.62rem,1.7vh,.88rem)!important;line-height:1.15!important;overflow:hidden}
+    html.quiz-mode-active .quiz-screen .quiz-question-nav{margin-top:clamp(4px,.9vh,9px)!important}
+    html.quiz-mode-active .quiz-screen .quiz-question-nav button{padding:clamp(5px,1vh,10px) clamp(9px,1.3vw,16px)!important;font-size:clamp(.62rem,1.5vh,.82rem)!important}
+    .app-loading{min-height:60vh;display:grid;place-items:center;color:#667783}
+    .auth-form .auth-submit{cursor:pointer}
+    .auth-form .auth-submit.is-loading{display:flex;align-items:center;justify-content:center;gap:10px;font-size:.88rem!important;cursor:wait;opacity:.92}
+    .auth-form .auth-submit.is-loading:after{display:none!important;content:none!important}
+    .auth-form .auth-submit.is-loading:before{content:"";width:16px;height:16px;flex:none;border:2px solid #ffffff75;border-top-color:#fff;border-radius:50%;animation:auth-button-spin .7s linear infinite}
+    .auth-form .auth-submit:disabled{transform:none}
+    @keyframes auth-button-spin{to{transform:rotate(360deg)}}
+    .app-footer{padding:25px;text-align:center;color:#87959a;font-size:.78rem}
+    .offline-notice{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;background:#fff2cf;color:#614800;font-size:.86rem}
+    .offline-notice b{margin-right:5px}
+    .offline-notice button{flex:none;border:1px solid currentColor;border-radius:6px;padding:7px 10px;background:transparent;color:inherit;font:inherit;font-weight:700}
+    @media(max-width:640px){.offline-notice{align-items:flex-start;flex-direction:column}.offline-notice button{width:100%}}
+  </style>
+</head>
+<body>
+  <div id="app"><div class="app-loading">Loading CyberWise…</div></div>
+  <script src="/assets/website-views.js" defer></script>
+  <script src="/assets/app.js" defer></script>
+</body>
+</html>

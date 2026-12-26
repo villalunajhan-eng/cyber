@@ -33,8 +33,8 @@ final class ApiClient {
             try {
                 connection = (HttpURLConnection) new URL(BASE_URL + path).openConnection();
                 connection.setRequestMethod(method);
-                connection.setConnectTimeout(15000);
-                connection.setReadTimeout(60000);
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(25000);
                 connection.setRequestProperty("Accept", "application/json");
                 if (token != null && !token.isEmpty()) {
                     connection.setRequestProperty("Authorization", "Bearer " + token);

@@ -100,7 +100,21 @@ test('native API shares learner data with the website and protects quiz answers'
 
   const publicGuides = await fetch(`${baseUrl}/api/v1/scams`);
   assert.equal(publicGuides.status, 200);
-  assert.ok(Array.isArray((await publicGuides.json()).items));
+  const scamData = await publicGuides.json();
+  assert.ok(Array.isArray(scamData.items));
+  assert.ok(Array.isArray(scamData.categories));
+  assert.equal(scamData.total, scamData.categories.reduce((total, category) => total + category.count, 0));
+  if (scamData.items.length) {
+    assert.ok(scamData.items.every(item => typeof item.warning_signs === 'string'
+      && typeof item.prevention_tips === 'string'));
+  }
+  if (scamData.categories.length) {
+    const category = scamData.categories[0];
+    const filteredGuides = await fetch(`${baseUrl}/api/v1/scams?category=${encodeURIComponent(category.category)}`);
+    const filtered = await filteredGuides.json();
+    assert.equal(filtered.selected, category.category);
+    assert.ok(filtered.items.every(item => item.category === category.category));
+  }
 
   const publicNews = await fetch(`${baseUrl}/api/v1/news`);
   assert.equal(publicNews.status, 200);
@@ -110,6 +124,7 @@ test('native API shares learner data with the website and protects quiz answers'
   const ransomware = news.items.find(item => item.slug === 'ransomware-lockouts');
   assert.equal(ransomware.video_url, 'https://www.youtube.com/watch?v=ckQswR0wAYw');
   assert.equal(ransomware.related_video_url, ransomware.video_url);
+  assert.equal(ransomware.related_video_source, ransomware.source_name);
   const ransomwarePage = await fetch(`${baseUrl}/news/${ransomware.id}`);
   const ransomwareHtml = await ransomwarePage.text();
   assert.match(ransomwareHtml, /class="news-video-preview" data-video-id="ckQswR0wAYw"/);
@@ -194,6 +209,7 @@ test('native API shares learner data with the website and protects quiz answers'
   const session = await registration.json();
   assert.ok(session.token);
   assert.equal(session.user.role, undefined);
+  assert.match(session.user.avatar_image, /^\/avatar-\d+\.png$/);
   const headers = {
     Authorization: `Bearer ${session.token}`,
     'Content-Type': 'application/json'
@@ -208,9 +224,21 @@ test('native API shares learner data with the website and protects quiz answers'
   const quizResponse = await fetch(`${baseUrl}/api/v1/quizzes/${courses.levels[0].id}`, { headers });
   assert.equal(quizResponse.status, 200);
   const quiz = await quizResponse.json();
+  assert.equal(quiz.passPercentage, courses.passPercentage);
   assert.equal(quiz.questions.length, COURSE_LEVELS[0].questions.length);
   assert.ok(quiz.questions.every(question => !Object.hasOwn(question, 'correct')
     && typeof question.question_key === 'string' && question.question_version === 1));
+
+  const answerCheck = await fetch(`${baseUrl}/api/v1/quizzes/${courses.levels[0].id}/answer-check`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      question_id: quiz.questions[0].id,
+      answer: COURSE_LEVELS[0].questions[0].correct
+    })
+  });
+  assert.equal(answerCheck.status, 200);
+  assert.equal((await answerCheck.json()).isCorrect, true);
 
   const answers = Object.fromEntries(quiz.questions.map((question, index) => [
     String(question.id),
@@ -227,7 +255,14 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.equal(result.percentage, 100);
   assert.equal(result.xp_earned, COURSE_LEVEL_XP);
   assert.equal(result.unlocked_level, 2);
+  assert.equal(result.pass_percentage, courses.passPercentage);
+  assert.ok(Array.isArray(result.avatar_unlocks));
   assert.ok(result.review.every(answer => Object.hasOwn(answer, 'correct_answer')));
+  const pvp = await fetch(`${baseUrl}/api/v1/pvp`, { headers });
+  const standings = await pvp.json();
+  assert.equal(standings.available, false);
+  assert.ok(standings.quiz_count > 0);
+  assert.ok(standings.course_bank.levels > 0);
   const duplicateSubmission = await fetch(`${baseUrl}/api/v1/quizzes/${courses.levels[0].id}/submit`, {
     method: 'POST',
     headers,

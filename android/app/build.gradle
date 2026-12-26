@@ -2,6 +2,9 @@ plugins {
     id "com.android.application"
 }
 
+def websiteAssetsDir = layout.buildDirectory.dir("generated/websiteAssets")
+def optimizedWebsiteAssetsDir = layout.buildDirectory.dir("generated/optimizedWebsiteAssets")
+
 android {
     namespace "com.cyberwise.app"
     compileSdk 36
@@ -18,4 +21,77 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    sourceSets {
+        main.assets.srcDir(optimizedWebsiteAssetsDir)
+    }
+}
+
+tasks.register("copyWebsiteAssets", Copy) {
+    doFirst {
+        delete(websiteAssetsDir)
+    }
+    from("${rootProject.projectDir}/../public") {
+        include "**/*"
+    }
+    from("${rootProject.projectDir}/../node_modules/@rive-app/canvas") {
+        include "rive.js", "rive.wasm", "rive_fallback.wasm"
+    }
+    into(websiteAssetsDir)
+}
+
+tasks.register("optimizeWebsiteAssets") {
+    dependsOn("copyWebsiteAssets")
+    inputs.dir(websiteAssetsDir)
+    outputs.dir(optimizedWebsiteAssetsDir)
+    doLast {
+        def sourceDir = websiteAssetsDir.get().asFile
+        def outputDir = optimizedWebsiteAssetsDir.get().asFile
+        delete(outputDir)
+        copy {
+            from(sourceDir)
+            into(outputDir)
+        }
+
+        outputDir.eachFileRecurse { asset ->
+            if (!asset.isFile() || !(asset.name.endsWith(".png")
+                    || asset.name.endsWith(".jpeg") || asset.name.endsWith(".jpg"))) {
+                return
+            }
+            def image = javax.imageio.ImageIO.read(asset)
+            if (image == null) {
+                return
+            }
+            def maxDimension = asset.name.startsWith("avatar-") ? 512
+                    : asset.name.startsWith("achievement-") ? 512
+                    : asset.name == "cyberwise-mascot.png" ? 1024
+                    : asset.name == "cyberwise-turtle.png" ? 800 : 1920
+            def largestSide = Math.max(image.width, image.height)
+            if (largestSide <= maxDimension) {
+                return
+            }
+            def ratio = maxDimension / (double) largestSide
+            def width = Math.max(1, Math.round(image.width * ratio) as int)
+            def height = Math.max(1, Math.round(image.height * ratio) as int)
+            def imageType = asset.name.endsWith(".png")
+                    ? java.awt.image.BufferedImage.TYPE_INT_ARGB
+                    : java.awt.image.BufferedImage.TYPE_INT_RGB
+            def resized = new java.awt.image.BufferedImage(width, height, imageType)
+            def graphics = resized.createGraphics()
+            graphics.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
+                    java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+            graphics.setRenderingHint(java.awt.RenderingHints.KEY_RENDERING,
+                    java.awt.RenderingHints.VALUE_RENDER_QUALITY)
+            graphics.drawImage(image, 0, 0, width, height, null)
+            graphics.dispose()
+            def format = asset.name.endsWith(".png") ? "png" : "jpg"
+            if (!javax.imageio.ImageIO.write(resized, format, asset)) {
+                throw new GradleException("Could not optimize website asset ${asset.name}.")
+            }
+        }
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn("optimizeWebsiteAssets")
 }

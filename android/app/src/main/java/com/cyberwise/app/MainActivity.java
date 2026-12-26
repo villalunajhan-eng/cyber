@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -17,13 +18,23 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.CookieManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.webkit.JsResult;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.MediaController;
@@ -45,6 +56,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -56,15 +68,34 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     private static final String PREFERENCES = "cyberwise_session";
     private static final String TOKEN_KEY = "api_token";
+    private static final String WEB_API_TOKEN_KEY = "web_api_token";
+    private static final String WEB_API_USER_KEY = "web_api_user";
+    private static final String APP_ASSET_HOST = "appassets.androidplatform.net";
     private static final String NEWS_CACHE = "news_catalog";
     private static final int INK = Color.rgb(20, 32, 54);
     private static final int MUTED = Color.rgb(93, 106, 125);
     private static final int BACKGROUND = Color.rgb(244, 247, 242);
     private static final int TEAL = Color.rgb(0, 143, 126);
     private static final int BORDER = Color.rgb(222, 230, 222);
+    private static final int TAB_CHALLENGE = 0;
+    private static final int TAB_NEWS = 1;
+    private static final int TAB_HOME = 2;
+    private static final int TAB_PROGRESS = 3;
+    private static final int TAB_PROFILE = 4;
     private static final ExecutorService IMAGE_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final ExecutorService SYNC_EXECUTOR = Executors.newSingleThreadExecutor();
 
     private SharedPreferences preferences;
+    private WebView website;
+    private View fullScreenView;
+    private FrameLayout fullScreenContainer;
+    private WebChromeClient.CustomViewCallback fullScreenCallback;
+    private int quizPreviousOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+    private int quizPreviousSystemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE;
+    private boolean quizOrientationActive;
+    private OfflineStore offlineStore;
+    private final Object syncLock = new Object();
+    private boolean syncInProgress;
     private String token;
     private JSONObject currentUser;
     private LinearLayout root;
@@ -80,11 +111,783 @@ public final class MainActivity extends Activity {
         getWindow().setStatusBarColor(INK);
         getWindow().setNavigationBarColor(INK);
         preferences = getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
-        token = preferences.getString(TOKEN_KEY, null);
-        if (token == null || token.isEmpty()) {
-            showLogin(null);
+        offlineStore = new OfflineStore(getApplicationContext());
+        website = new WebView(this);
+        WebSettings settings = website.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(true);
+        settings.setSupportZoom(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
+        website.addJavascriptInterface(new WebAppBridge(), "CyberWiseApi");
+        website.addJavascriptInterface(new OfflineBridge(), "CyberWiseNative");
+        website.setWebChromeClient(new CyberWiseWebChromeClient());
+        website.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view,
+                                                              WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (APP_ASSET_HOST.equalsIgnoreCase(uri.getHost())) {
+                    return interceptBundledAsset(uri);
+                }
+                if (!request.isForMainFrame()
+                        && "https".equalsIgnoreCase(uri.getScheme())
+                        && uri.getHost() != null
+                        && uri.getUserInfo() == null) {
+                    return null;
+                }
+                return new WebResourceResponse("text/plain", "UTF-8",
+                        new java.io.ByteArrayInputStream(new byte[0]));
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (APP_ASSET_HOST.equalsIgnoreCase(uri.getHost())) {
+                    return false;
+                }
+                if (!request.isForMainFrame()
+                        && "https".equalsIgnoreCase(uri.getScheme())
+                        && uri.getHost() != null
+                        && uri.getUserInfo() == null) {
+                    return false;
+                }
+                if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null
+                        && uri.getUserInfo() == null) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                    } catch (android.content.ActivityNotFoundException exception) {
+                        Log.w("CyberWise", "No browser can open the external link.", exception);
+                    }
+                }
+                return true;
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request,
+                                        WebResourceError error) {
+                if (request.isForMainFrame()) {
+                    Log.w("CyberWise", "Bundled app content failed to load: " + error.getDescription());
+                    Toast.makeText(MainActivity.this,
+                            "CyberWise app content could not be loaded.",
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        setContentView(website);
+        try {
+            website.loadDataWithBaseURL("https://" + APP_ASSET_HOST + "/",
+                    readAsset("app.html"), "text/html", "UTF-8", null);
+        } catch (IOException exception) {
+            Log.e("CyberWise", "Could not read the bundled app interface.", exception);
+            Toast.makeText(this, "CyberWise app content could not be loaded.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (fullScreenView != null) {
+            hideCustomView();
+            return;
+        }
+        if (website == null) {
+            super.onBackPressed();
+            return;
+        }
+        if (website.canGoBack()) {
+            website.goBack();
         } else {
-            loadHome();
+            finish();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        hideCustomView();
+        if (website != null) {
+            website.stopLoading();
+            website.removeJavascriptInterface("CyberWiseNative");
+            website.removeJavascriptInterface("CyberWiseApi");
+            website.setWebChromeClient(null);
+            website.setWebViewClient(null);
+            website.destroy();
+            website = null;
+        }
+        super.onDestroy();
+    }
+
+    private final class CyberWiseWebChromeClient extends WebChromeClient {
+        @Override
+        public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
+            new AlertDialog.Builder(MainActivity.this)
+                    .setMessage(message)
+                    .setPositiveButton("Exit quiz", (dialog, which) -> result.confirm())
+                    .setNegativeButton("Stay", (dialog, which) -> result.cancel())
+                    .setOnCancelListener(dialog -> result.cancel())
+                    .show();
+            return true;
+        }
+
+        @Override
+        public void onShowCustomView(View view, CustomViewCallback callback) {
+            if (fullScreenView != null) {
+                callback.onCustomViewHidden();
+                return;
+            }
+            fullScreenView = view;
+            fullScreenCallback = callback;
+            fullScreenContainer = new FrameLayout(MainActivity.this);
+            fullScreenContainer.addView(view, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            View decor = getWindow().getDecorView();
+            if (decor instanceof ViewGroup) {
+                ((ViewGroup) decor).addView(fullScreenContainer,
+                        new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            decor.setSystemUiVisibility(immersiveQuizUiFlags());
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        }
+
+        @Override
+        public void onHideCustomView() {
+            hideCustomView();
+        }
+    }
+
+    private void hideCustomView() {
+        if (fullScreenView == null) {
+            return;
+        }
+        View decor = getWindow().getDecorView();
+        if (fullScreenContainer != null && decor instanceof ViewGroup) {
+            ((ViewGroup) decor).removeView(fullScreenContainer);
+        }
+        decor.setSystemUiVisibility(quizOrientationActive
+                ? immersiveQuizUiFlags() : quizPreviousSystemUiVisibility);
+        fullScreenView = null;
+        fullScreenContainer = null;
+        WebChromeClient.CustomViewCallback callback = fullScreenCallback;
+        fullScreenCallback = null;
+        setRequestedOrientation(quizOrientationActive
+                ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE : quizPreviousOrientation);
+        if (callback != null) {
+            callback.onCustomViewHidden();
+        }
+    }
+
+    private void setQuizOrientation(boolean active) {
+        runOnUiThread(() -> {
+            if (active && !quizOrientationActive) {
+                quizPreviousOrientation = getRequestedOrientation();
+                quizPreviousSystemUiVisibility = getWindow().getDecorView().getSystemUiVisibility();
+            }
+            quizOrientationActive = active;
+            setRequestedOrientation(active ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    : quizPreviousOrientation);
+            getWindow().getDecorView().setSystemUiVisibility(active
+                    ? immersiveQuizUiFlags() : quizPreviousSystemUiVisibility);
+        });
+    }
+
+    private int immersiveQuizUiFlags() {
+        return View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+    }
+
+    private String readAsset(String name) throws IOException {
+        try (InputStream input = getAssets().open(name);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
+            }
+            return output.toString(StandardCharsets.UTF_8.name());
+        }
+    }
+
+    private WebResourceResponse interceptBundledAsset(Uri uri) {
+        String path = uri.getPath();
+        if (path == null) {
+            return null;
+        }
+        while (path.startsWith("/")) {
+            path = path.substring(1);
+        }
+        if (path.startsWith("assets/")) {
+            path = path.substring("assets/".length());
+        }
+        if (path.isEmpty() || path.contains("..")) {
+            return new WebResourceResponse("text/plain", "UTF-8",
+                    new java.io.ByteArrayInputStream(new byte[0]));
+        }
+        String mimeType;
+        if (path.endsWith(".css")) {
+            mimeType = "text/css";
+        } else if (path.endsWith(".js")) {
+            mimeType = "application/javascript";
+        } else if (path.endsWith(".svg")) {
+            mimeType = "image/svg+xml";
+        } else if (path.endsWith(".png")) {
+            mimeType = "image/png";
+        } else if (path.endsWith(".webp")) {
+            mimeType = "image/webp";
+        } else if (path.endsWith(".jpeg") || path.endsWith(".jpg")) {
+            mimeType = "image/jpeg";
+        } else if (path.endsWith(".mp3")) {
+            mimeType = "audio/mpeg";
+        } else if (path.endsWith(".wasm")) {
+            mimeType = "application/wasm";
+        } else if (path.endsWith(".riv")) {
+            mimeType = "application/octet-stream";
+        } else {
+            mimeType = "text/plain";
+        }
+        try {
+            String encoding = mimeType.startsWith("text/") || mimeType.contains("javascript")
+                    || mimeType.contains("svg") ? "UTF-8" : null;
+            return new WebResourceResponse(mimeType, encoding, getAssets().open(path));
+        } catch (IOException exception) {
+            Log.w("CyberWise", "Bundled website asset is missing: " + path, exception);
+            return new WebResourceResponse("text/plain", "UTF-8",
+                    new java.io.ByteArrayInputStream(new byte[0]));
+        }
+    }
+
+    private final class WebAppBridge {
+        @JavascriptInterface
+        public String getSession() {
+            JSONObject result = new JSONObject();
+            try {
+                String encryptedToken = preferences.getString(WEB_API_TOKEN_KEY, "");
+                String token = encryptedToken.isEmpty() ? ""
+                        : OfflineStore.decryptSecret(encryptedToken);
+                String userJson = preferences.getString(WEB_API_USER_KEY, "");
+                result.put("token", token);
+                result.put("user", userJson.isEmpty() ? JSONObject.NULL : new JSONObject(userJson));
+            } catch (GeneralSecurityException | JSONException exception) {
+                Log.e("CyberWise", "Could not read the saved website session.", exception);
+                try {
+                    result.put("error", "Saved sign-in could not be read.");
+                } catch (JSONException jsonException) {
+                    Log.e("CyberWise", "Could not report the saved session error.", jsonException);
+                }
+            }
+            return result.toString();
+        }
+
+        @JavascriptInterface
+        public boolean saveSession(String token, String userJson) {
+            if (token == null || token.isEmpty() || userJson == null) {
+                Log.w("CyberWise", "Refused to save an incomplete website session.");
+                return false;
+            }
+            try {
+                new JSONObject(userJson);
+                preferences.edit()
+                        .putString(WEB_API_TOKEN_KEY, OfflineStore.encryptSecret(token))
+                        .putString(WEB_API_USER_KEY, userJson)
+                        .apply();
+                return true;
+            } catch (GeneralSecurityException | JSONException exception) {
+                Log.e("CyberWise", "Could not securely save the website session.", exception);
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void clearSession() {
+            preferences.edit().remove(WEB_API_TOKEN_KEY).remove(WEB_API_USER_KEY).apply();
+        }
+
+        @JavascriptInterface
+        public void request(String requestId, String method, String path, String payload) {
+            if (requestId == null || !requestId.matches("[0-9]{1,9}")) {
+                Log.w("CyberWise", "Rejected an API request with an invalid request ID.");
+                return;
+            }
+            if (path == null || !path.startsWith("/api/v1/") || path.contains("..")
+                    || method == null || !("GET".equals(method) || "POST".equals(method)
+                    || "PATCH".equals(method))) {
+                Log.w("CyberWise", "Rejected an invalid bundled UI API request.");
+                deliverApiResponse(requestId, 0, new JSONObject(),
+                        "The app sent an invalid API request.");
+                return;
+            }
+            JSONObject body = null;
+            try {
+                if (payload != null && !payload.isEmpty()) {
+                    body = new JSONObject(payload);
+                }
+            } catch (JSONException exception) {
+                deliverApiResponse(requestId, 0, new JSONObject(),
+                        "The app sent an invalid request.");
+                return;
+            }
+            String encryptedToken = preferences.getString(WEB_API_TOKEN_KEY, "");
+            String token;
+            try {
+                token = encryptedToken.isEmpty() ? "" : OfflineStore.decryptSecret(encryptedToken);
+            } catch (GeneralSecurityException exception) {
+                Log.e("CyberWise", "Could not access the saved API session.", exception);
+                deliverApiResponse(requestId, 0, new JSONObject(),
+                        "Saved sign-in could not be read.");
+                return;
+            }
+            ApiClient.request(method, path, body, token, (status, response, networkError) ->
+                    deliverApiResponse(requestId, status, response, networkError));
+        }
+    }
+
+    private void deliverApiResponse(String requestId, int status, JSONObject response,
+                                    String networkError) {
+        if (website == null) {
+            return;
+        }
+        String body = JSONObject.quote(response.toString());
+        String error = JSONObject.quote(networkError == null ? "" : networkError);
+        website.post(() -> {
+            if (website != null) {
+                website.evaluateJavascript("window.__apiResponse(" + requestId + "," + status
+                        + "," + body + "," + error + ")", null);
+            }
+        });
+    }
+
+    private String tokenPreferenceKey(String localId) {
+        return TOKEN_KEY + "_" + localId;
+    }
+
+    private String readStoredToken(String localId) throws GeneralSecurityException {
+        if (localId == null) {
+            return "";
+        }
+        String encrypted = preferences.getString(tokenPreferenceKey(localId), "");
+        return encrypted.isEmpty() ? "" : OfflineStore.decryptSecret(encrypted);
+    }
+
+    private void saveStoredToken(String localId, String value) throws GeneralSecurityException {
+        if (localId == null) {
+            throw new IllegalStateException("No active learner account is available.");
+        }
+        preferences.edit().putString(tokenPreferenceKey(localId),
+                OfflineStore.encryptSecret(value)).apply();
+    }
+
+    private void publishSyncResult(String localId, String message, String error) {
+        synchronized (syncLock) {
+            syncInProgress = false;
+        }
+        JSONObject result = new JSONObject();
+        try {
+            result.put("pending", offlineStore == null ? 0 : offlineStore.pendingCount());
+            result.put("rejected", offlineStore == null ? 0 : offlineStore.rejectedCount());
+            result.put("message", message == null ? "" : message);
+            if (error != null && !error.isEmpty()) {
+                result.put("error", error);
+            }
+        } catch (JSONException exception) {
+            Log.e("CyberWise", "Could not prepare offline sync status.", exception);
+            return;
+        }
+        String argument = JSONObject.quote(result.toString());
+        new Handler(Looper.getMainLooper()).post(() -> {
+            if (website != null) {
+                website.evaluateJavascript(
+                        "window.CyberWiseApp&&window.CyberWiseApp.onSyncResult(" + argument + ")", null);
+            }
+        });
+    }
+
+    private void synchronizeOfflineAccount() {
+        if (offlineStore == null) {
+            return;
+        }
+        String localId = offlineStore.activeLocalId();
+        JSONObject user;
+        String password;
+        try {
+            user = offlineStore.activeUser();
+            password = offlineStore.activePassword();
+        } catch (JSONException | GeneralSecurityException exception) {
+            Log.e("CyberWise", "Could not read the active offline account.", exception);
+            publishSyncResult(localId, "", "The saved account could not be read. Your quiz answers remain on this device.");
+            return;
+        }
+        if (localId == null || user == null || password == null || password.isEmpty()) {
+            publishSyncResult(localId, "", "Sign in to the saved account before syncing its answers.");
+            return;
+        }
+        boolean linkedAccount = !localId.equals(user.optString("id"));
+        try {
+            String savedToken = readStoredToken(localId);
+            if (!savedToken.isEmpty()) {
+                syncAttempts(localId, savedToken, true);
+                return;
+            }
+        } catch (GeneralSecurityException exception) {
+            Log.e("CyberWise", "Could not decrypt the saved service token.", exception);
+        }
+        authenticateOfflineAccount(localId, user, password, null, false, linkedAccount);
+    }
+
+    private void authenticateOfflineAccount(String localId, JSONObject user, String password,
+                                            String identity, boolean loginAttempt, boolean linkedAccount) {
+        JSONObject payload = new JSONObject();
+        String path;
+        try {
+            if (loginAttempt) {
+                path = "/api/v1/auth/login";
+                payload.put("identity", identity);
+                payload.put("password", password);
+            } else if (linkedAccount) {
+                path = "/api/v1/auth/login";
+                payload.put("identity", user.optString("email"));
+                payload.put("password", password);
+                loginAttempt = true;
+            } else {
+                path = "/api/v1/auth/register";
+                payload.put("full_name", user.optString("full_name"));
+                payload.put("email", user.optString("email"));
+                payload.put("username", user.optString("username"));
+                payload.put("password", password);
+                payload.put("confirm", password);
+            }
+        } catch (JSONException exception) {
+            Log.e("CyberWise", "Could not prepare offline account sync.", exception);
+            publishSyncResult(localId, "", "The saved account could not be prepared for sync.");
+            return;
+        }
+        boolean usedLogin = loginAttempt;
+        String usedIdentity = identity;
+        ApiClient.request("POST", path, payload, null, (status, response, networkError) -> {
+            if (networkError != null) {
+                Log.w("CyberWise", "Offline account sync is waiting for a connection: " + networkError);
+                publishSyncResult(localId, "",
+                        "Could not connect. Your answers remain saved on this device.");
+                return;
+            }
+            if (status == 409 && !usedLogin) {
+                authenticateOfflineAccount(localId, user, password, user.optString("email"), true, false);
+                return;
+            }
+            if (status == 401 && usedLogin && user.optString("username").length() > 0
+                    && !user.optString("username").equalsIgnoreCase(usedIdentity)) {
+                authenticateOfflineAccount(localId, user, password, user.optString("username"), true,
+                        linkedAccount);
+                return;
+            }
+            if (status < 200 || status >= 300) {
+                String message = response.optString("error",
+                        "Could not link this offline account. Sign in with the matching online account to sync.");
+                publishSyncResult(localId, "", message);
+                return;
+            }
+            JSONObject remoteUser = response.optJSONObject("user");
+            String remoteToken = response.optString("token", "");
+            if (remoteUser == null || remoteToken.isEmpty()) {
+                publishSyncResult(localId, "", "The service returned an invalid account response.");
+                return;
+            }
+            try {
+                offlineStore.saveRemoteAccount(remoteUser, password);
+                String linkedLocalId = offlineStore.activeLocalId();
+                saveStoredToken(linkedLocalId, remoteToken);
+                preferences.edit()
+                        .putString(WEB_API_TOKEN_KEY, OfflineStore.encryptSecret(remoteToken))
+                        .putString(WEB_API_USER_KEY, remoteUser.toString())
+                        .apply();
+                syncAttempts(linkedLocalId, remoteToken, false);
+            } catch (GeneralSecurityException | JSONException | IllegalStateException exception) {
+                Log.e("CyberWise", "Could not save the linked online account.", exception);
+                publishSyncResult(localId, "", "The online account connected, but local account data could not be updated.");
+            }
+        });
+    }
+
+    private void syncAttempts(String localId, String accessToken, boolean retryAuthentication) {
+        JSONArray pending;
+        try {
+            pending = offlineStore.pendingAttempts();
+        } catch (JSONException exception) {
+            Log.e("CyberWise", "Could not read saved quiz attempts.", exception);
+            publishSyncResult(localId, "", "Saved quiz attempts could not be read.");
+            return;
+        }
+        JSONObject payload = new JSONObject();
+        try {
+            payload.put("attempts", pending);
+        } catch (JSONException exception) {
+            Log.e("CyberWise", "Could not prepare saved quiz attempts.", exception);
+            publishSyncResult(localId, "", "Saved quiz attempts could not be prepared.");
+            return;
+        }
+        ApiClient.request("POST", "/api/v1/sync/attempts", payload, accessToken,
+                (status, response, networkError) -> {
+                    if (networkError != null) {
+                        Log.w("CyberWise", "Quiz sync is waiting for a connection: " + networkError);
+                        publishSyncResult(localId, "",
+                                "Could not sync yet. Your answers remain saved on this device.");
+                        return;
+                    }
+                    if (status == 401 && retryAuthentication) {
+                        try {
+                            JSONObject user = offlineStore.activeUser();
+                            String password = offlineStore.activePassword();
+                            if (user == null || password == null) {
+                                publishSyncResult(localId, "", "Sign in again before syncing saved answers.");
+                            } else {
+                                authenticateOfflineAccount(localId, user, password, null, false,
+                                        !localId.equals(user.optString("id")));
+                            }
+                        } catch (JSONException | GeneralSecurityException exception) {
+                            Log.e("CyberWise", "Could not re-authenticate for quiz sync.", exception);
+                            publishSyncResult(localId, "", "Sign in again before syncing saved answers.");
+                        }
+                        return;
+                    }
+                    if (status < 200 || status >= 300) {
+                        publishSyncResult(localId, "",
+                                response.optString("error", "The server could not accept saved quiz attempts."));
+                        return;
+                    }
+                    JSONArray outcomes = response.optJSONArray("attempts");
+                    if (outcomes == null) {
+                        publishSyncResult(localId, "", "The service returned an invalid quiz sync response.");
+                        return;
+                    }
+                    for (int index = 0; index < outcomes.length(); index++) {
+                        JSONObject outcome = outcomes.optJSONObject(index);
+                        if (outcome == null) {
+                            continue;
+                        }
+                        String attemptId = outcome.optString("client_attempt_id", "");
+                        String resultStatus = outcome.optString("status", "");
+                        if (!attemptId.isEmpty()
+                                && ("synced".equals(resultStatus) || "rejected".equals(resultStatus))) {
+                            offlineStore.updateAttempt(attemptId, resultStatus,
+                                    outcome.optString("message", ""));
+                        }
+                    }
+                    publishSyncResult(localId, "Sync complete. Scores are verified by CyberWise.",
+                            null);
+                });
+    }
+
+    private String bridgeError(String message, Exception exception) {
+        if (exception != null) {
+            Log.e("CyberWise", message, exception);
+        }
+        JSONObject result = new JSONObject();
+        try {
+            result.put("error", exception == null ? message : message + " " + exception.getMessage());
+        } catch (JSONException jsonException) {
+            Log.e("CyberWise", "Could not prepare a local storage error.", jsonException);
+            return "{\"error\":\"Local storage failed.\"}";
+        }
+        return result.toString();
+    }
+
+    private final class OfflineBridge {
+        @JavascriptInterface
+        public void setQuizOrientation(boolean active) {
+            MainActivity.this.setQuizOrientation(active);
+        }
+
+        @JavascriptInterface
+        public String getActiveUser() {
+            try {
+                JSONObject user = offlineStore.activeUser();
+                return user == null ? "null" : user.toString();
+            } catch (JSONException | IllegalStateException exception) {
+                return bridgeError("Could not read the saved account.", exception);
+            }
+        }
+
+        @JavascriptInterface
+        public String registerLocal(String fullName, String email, String username, String password) {
+            String name = fullName == null ? "" : fullName.trim();
+            String address = email == null ? "" : email.trim();
+            String handle = username == null ? "" : username.trim();
+            if (name.length() < 2 || name.length() > 80
+                    || !address.matches("^\\S+@\\S+\\.\\S+$")
+                    || !handle.matches("^[A-Za-z0-9_.-]{3,24}$")
+                    || password == null || password.length() < 10) {
+                return bridgeError("Enter valid account details and a password of at least 10 characters.", null);
+            }
+            try {
+                return offlineStore.registerLocal(name, address, handle, password).toString();
+            } catch (GeneralSecurityException | JSONException | IllegalArgumentException
+                     | android.database.sqlite.SQLiteConstraintException | IllegalStateException exception) {
+                return bridgeError("Could not save the account on this device.", exception);
+            }
+        }
+
+        @JavascriptInterface
+        public String loginLocal(String identity, String password, boolean allowLinkedAccount) {
+            if (identity == null || identity.trim().isEmpty() || password == null) {
+                return bridgeError("Enter your email or username and password.", null);
+            }
+            try {
+                JSONObject user = offlineStore.loginLocal(identity, password);
+                if (user == null) {
+                    return bridgeError("No matching account and password are saved on this device.", null);
+                }
+                return user.toString();
+            } catch (GeneralSecurityException | JSONException | IllegalStateException exception) {
+                return bridgeError("Could not sign in to the saved account.", exception);
+            }
+        }
+
+        @JavascriptInterface
+        public String saveRemoteAccount(String userJson, String password) {
+            try {
+                JSONObject user = new JSONObject(userJson);
+                return offlineStore.saveRemoteAccount(user, password).toString();
+            } catch (GeneralSecurityException | JSONException
+                     | android.database.sqlite.SQLiteConstraintException | IllegalStateException exception) {
+                return bridgeError("Could not save the connected account on this device.", exception);
+            }
+        }
+
+        @JavascriptInterface
+        public String getToken() {
+            try {
+                JSONObject result = new JSONObject();
+                result.put("token", readStoredToken(offlineStore.activeLocalId()));
+                return result.toString();
+            } catch (GeneralSecurityException | JSONException | IllegalStateException exception) {
+                return bridgeError("Could not access the saved connection.", exception);
+            }
+        }
+
+        @JavascriptInterface
+        public String setToken(String value) {
+            try {
+                saveStoredToken(offlineStore.activeLocalId(), value);
+                JSONObject result = new JSONObject();
+                result.put("saved", true);
+                return result.toString();
+            } catch (GeneralSecurityException | JSONException | IllegalStateException exception) {
+                return bridgeError("Could not securely save the connection.", exception);
+            }
+        }
+
+        @JavascriptInterface
+        public String cache(String path, String body) {
+            if (path == null || !(path.equals("/api/v1/news") || path.equals("/api/v1/scams")
+                    || path.equals("/api/v1/dashboard") || path.equals("/api/v1/courses")
+                    || path.equals("/api/v1/progress") || path.equals("/api/v1/profile")
+                    || path.matches("/api/v1/(news|scams)/[0-9]+")
+                    || path.matches("/api/v1/quizzes/[0-9]+"))) {
+                return bridgeError("This content cannot be cached.", null);
+            }
+            try {
+                JSONObject content = new JSONObject(body);
+                offlineStore.cache(path, content);
+                JSONObject result = new JSONObject();
+                result.put("saved", true);
+                return result.toString();
+            } catch (JSONException | IllegalStateException exception) {
+                return bridgeError("Could not cache this content.", exception);
+            }
+        }
+
+        @JavascriptInterface
+        public String cached(String path) {
+            try {
+                JSONObject content = offlineStore.cached(path);
+                return content == null ? "" : content.toString();
+            } catch (JSONException | IllegalStateException exception) {
+                return bridgeError("Could not read cached content.", exception);
+            }
+        }
+
+        @JavascriptInterface
+        public String saveAttempt(String attemptJson) {
+            try {
+                JSONObject attempt = new JSONObject(attemptJson);
+                offlineStore.saveAttempt(attempt);
+                JSONObject result = new JSONObject();
+                result.put("saved", true);
+                return result.toString();
+            } catch (JSONException | IllegalArgumentException
+                     | android.database.sqlite.SQLiteConstraintException | IllegalStateException exception) {
+                return bridgeError("Could not save this quiz attempt.", exception);
+            }
+        }
+
+        @JavascriptInterface
+        public String pendingCount() {
+            return Integer.toString(offlineStore.pendingCount());
+        }
+
+        @JavascriptInterface
+        public String rejectedCount() {
+            return Integer.toString(offlineStore.rejectedCount());
+        }
+
+        @JavascriptInterface
+        public String clearActiveAccount() {
+            String localId = offlineStore.activeLocalId();
+            if (localId != null) {
+                preferences.edit().remove(tokenPreferenceKey(localId)).apply();
+            }
+            offlineStore.clearActiveAccount();
+            return "{\"cleared\":true}";
+        }
+
+        @JavascriptInterface
+        public String updateActivePassword(String password) {
+            if (password == null || password.length() < 10) {
+                return bridgeError("Password must be at least 10 characters.", null);
+            }
+            try {
+                offlineStore.updateActivePassword(password);
+                JSONObject result = new JSONObject();
+                result.put("saved", true);
+                return result.toString();
+            } catch (GeneralSecurityException | JSONException | IllegalStateException exception) {
+                return bridgeError("Could not update the saved account password.", exception);
+            }
+        }
+
+        @JavascriptInterface
+        public void syncAccount() {
+            synchronized (syncLock) {
+                if (syncInProgress) {
+                    return;
+                }
+                syncInProgress = true;
+            }
+            SYNC_EXECUTOR.execute(MainActivity.this::synchronizeOfflineAccount);
+        }
+
+        @JavascriptInterface
+        public String openExternal(String address) {
+            Uri uri = Uri.parse(address == null ? "" : address);
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null
+                    || uri.getUserInfo() != null) {
+                return bridgeError("Only secure HTTPS links can be opened.", null);
+            }
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                } catch (android.content.ActivityNotFoundException exception) {
+                    Log.w("CyberWise", "No browser can open the external link.", exception);
+                    Toast.makeText(MainActivity.this, "No browser is available for this link.",
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+            return "{\"opened\":true}";
         }
     }
 
@@ -163,10 +966,15 @@ public final class MainActivity extends Activity {
     }
 
     private void addBottomNavigation() {
-        String[] names = {"Home", "Learn", "Guides", "News", "Progress", "Profile"};
+        String[] names = {"Challenge", "News", "Home", "Progress", "Profile"};
+        int[] icons = {
+                R.drawable.menu_icon_challenge, R.drawable.menu_icon_news, R.drawable.menu_icon_home,
+                R.drawable.menu_icon_progress, R.drawable.menu_icon_profile
+        };
+        int[] tabs = {TAB_CHALLENGE, TAB_NEWS, TAB_HOME, TAB_PROGRESS, TAB_PROFILE};
         Runnable[] actions = {
-                this::loadHome, this::showCourses, this::showScams,
-                this::showNews, this::showProgress, this::showProfile
+                this::showPvp, this::showNews, this::loadHome,
+                this::showProgress, this::showProfile
         };
         LinearLayout navigation = new LinearLayout(this);
         navigation.setGravity(Gravity.CENTER);
@@ -174,11 +982,18 @@ public final class MainActivity extends Activity {
         navigation.setPadding(dp(2), dp(5), dp(2), dp(5));
         for (int i = 0; i < names.length; i++) {
             final int index = i;
-            TextView item = label(names[i], 10, currentTab == i ? TEAL : MUTED, currentTab == i);
-            item.setGravity(Gravity.CENTER);
-            item.setPadding(dp(1), dp(10), dp(1), dp(10));
+            ImageView item = new ImageView(this);
+            item.setImageResource(icons[i]);
+            item.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            item.setContentDescription(names[i]);
+            item.setPadding(dp(5), dp(5), dp(5), dp(5));
+            GradientDrawable background = new GradientDrawable();
+            background.setShape(GradientDrawable.OVAL);
+            background.setColor(currentTab == tabs[i] ? Color.rgb(234, 244, 223) : Color.TRANSPARENT);
+            item.setBackground(background);
+            item.setClipToOutline(true);
             item.setOnClickListener(view -> actions[index].run());
-            navigation.addView(item, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            navigation.addView(item, new LinearLayout.LayoutParams(0, dp(52), 1));
         }
         root.addView(navigation, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -385,7 +1200,7 @@ public final class MainActivity extends Activity {
     }
 
     private void loadHome() {
-        beginLoading("Home", 0);
+        beginLoading("Home", TAB_HOME);
         request("GET", "/api/v1/dashboard", null, true, (status, response, error) -> {
             if (error != null) {
                 showMessage(error);
@@ -400,7 +1215,7 @@ public final class MainActivity extends Activity {
         JSONObject progress = response.optJSONObject("progress");
         JSONObject course = response.optJSONObject("course");
         JSONObject counts = response.optJSONObject("counts");
-        LinearLayout page = startScreen("Home", 0, true);
+        LinearLayout page = startScreen("Home", TAB_HOME, true);
         String name = currentUser == null ? "Learner" : currentUser.optString("full_name", "Learner").split("\\s+")[0];
         addText(page, "Welcome back, " + name, 25, INK, true);
         addText(page, "Build confidence with practical lessons on safer online choices.", 15, MUTED, false);
@@ -436,13 +1251,13 @@ public final class MainActivity extends Activity {
     }
 
     private void showCourses() {
-        beginLoading("Courses and quizzes", 1);
+        beginLoading("Courses and quizzes", -1);
         request("GET", "/api/v1/courses", null, true, (status, response, error) -> {
             if (error != null) {
                 showMessage(error);
                 return;
             }
-            LinearLayout page = startScreen("Courses and quizzes", 1, true);
+            LinearLayout page = startScreen("Courses and quizzes", -1, true);
             addText(page, "Cybercrime learning path", 22, INK, true);
             addText(page, "Score at least " + response.optInt("passPercentage", 80)
                     + "% to clear a level and unlock the next one.", 14, MUTED, false);
@@ -492,7 +1307,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showQuiz(int quizId) {
-        beginLoading("Quiz", 1);
+        beginLoading("Quiz", -1);
         request("GET", "/api/v1/quizzes/" + quizId, null, true, (status, response, error) -> {
             if (error != null) {
                 showMessage(error);
@@ -506,7 +1321,7 @@ public final class MainActivity extends Activity {
     private void renderQuiz(int quizId, JSONObject response) {
         JSONObject quiz = response.optJSONObject("quiz");
         JSONArray questions = response.optJSONArray("questions");
-        LinearLayout page = startScreen("Knowledge check", 1, true);
+        LinearLayout page = startScreen("Knowledge check", -1, true);
         if (quiz == null || questions == null) {
             addText(page, "This quiz is unavailable right now.", 15, MUTED, false);
             return;
@@ -578,7 +1393,7 @@ public final class MainActivity extends Activity {
 
     private void renderQuizResult(JSONObject response) {
         JSONObject quiz = response.optJSONObject("quiz");
-        LinearLayout page = startScreen("Quiz results", 1, true);
+        LinearLayout page = startScreen("Quiz results", -1, true);
         addText(page, response.optInt("percentage", 0) + "%", 38, TEAL, true);
         addText(page, quiz == null ? "Quiz complete" : quiz.optString("title", "Quiz complete"), 20, INK, true);
         addText(page, response.optInt("correct", 0) + " of " + response.optInt("total", 0)
@@ -612,13 +1427,13 @@ public final class MainActivity extends Activity {
     }
 
     private void showScams() {
-        beginLoading("Scam safety guides", 2);
+        beginLoading("Scam safety guides", -1);
         request("GET", "/api/v1/scams", null, false, (status, response, error) -> {
             if (error != null) {
                 showMessage(error);
                 return;
             }
-            LinearLayout page = startScreen("Scam safety guides", 2, true);
+            LinearLayout page = startScreen("Scam safety guides", -1, true);
             addText(page, "Recognize the pattern.", 22, INK, true);
             addText(page, "Explore common tactics and safer next steps.", 14, MUTED, false);
             JSONArray items = response.optJSONArray("items");
@@ -642,14 +1457,14 @@ public final class MainActivity extends Activity {
     }
 
     private void showScamDetail(int id) {
-        beginLoading("Scam guide", 2);
+        beginLoading("Scam guide", -1);
         request("GET", "/api/v1/scams/" + id, null, false, (status, response, error) -> {
             if (error != null) {
                 showMessage(error);
                 return;
             }
             JSONObject item = response.optJSONObject("item");
-            LinearLayout page = startScreen("Scam guide", 2, true);
+            LinearLayout page = startScreen("Scam guide", -1, true);
             if (item == null) {
                 addText(page, "This guide is unavailable.", 14, MUTED, false);
                 return;
@@ -670,7 +1485,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showNews() {
-        beginLoading("Cybercrime news", 3);
+        beginLoading("Cybercrime news", TAB_NEWS);
         request("GET", "/api/v1/news", null, false, (status, response, error) -> {
             if (error != null || !hasTopicNews(response)) {
                 JSONObject saved = savedNews();
@@ -723,7 +1538,7 @@ public final class MainActivity extends Activity {
     }
 
     private void renderNews() {
-        LinearLayout page = startScreen("Cybercrime news", 3, true);
+        LinearLayout page = startScreen("Cybercrime news", TAB_NEWS, true);
         JSONArray items = newsCatalog == null ? null : newsCatalog.optJSONArray("items");
         List<JSONObject> visible = new ArrayList<>();
         int liveCount = 0;
@@ -859,7 +1674,7 @@ public final class MainActivity extends Activity {
 
     private void showNewsDetail(String slug) {
         JSONObject item = newsItem(slug);
-        LinearLayout page = startScreen("News briefing", 3, true);
+        LinearLayout page = startScreen("News briefing", TAB_NEWS, true);
         if (item == null) {
             addText(page, "This briefing is unavailable.", 14, MUTED, false);
             addButton(page, "Back to news", false, this::showNews);
@@ -996,7 +1811,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showProgress() {
-        beginLoading("Learning progress", 4);
+        beginLoading("Learning progress", TAB_PROGRESS);
         request("GET", "/api/v1/progress", null, true, (status, response, error) -> {
             if (error != null) {
                 showMessage(error);
@@ -1004,7 +1819,7 @@ public final class MainActivity extends Activity {
             }
             JSONObject summary = response.optJSONObject("summary");
             JSONObject course = response.optJSONObject("course");
-            LinearLayout page = startScreen("Learning progress", 4, true);
+            LinearLayout page = startScreen("Learning progress", TAB_PROGRESS, true);
             addText(page, "Your learning journey", 22, INK, true);
             addText(page, "Level " + summary.optInt("level", 1) + " · " + summary.optString("rank", "Digital Rookie"),
                     18, TEAL, true);
@@ -1053,7 +1868,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showProfile() {
-        beginLoading("Profile", 5);
+        beginLoading("Profile", TAB_PROFILE);
         request("GET", "/api/v1/profile", null, true, (status, response, error) -> {
             if (error != null) {
                 showMessage(error);
@@ -1070,7 +1885,7 @@ public final class MainActivity extends Activity {
             return;
         }
         currentUser = user;
-        LinearLayout page = startScreen("Profile", 5, true);
+        LinearLayout page = startScreen("Profile", TAB_PROFILE, true);
         addText(page, "Make it yours", 22, INK, true);
         addText(page, "Your account details are shared with your CyberWise admin team.", 14, MUTED, false);
 
@@ -1228,13 +2043,13 @@ public final class MainActivity extends Activity {
     }
 
     private void showPvp() {
-        beginLoading("Challenge arena", 0);
+        beginLoading("Challenge arena", TAB_CHALLENGE);
         request("GET", "/api/v1/pvp", null, true, (status, response, error) -> {
             if (error != null) {
                 showMessage(error);
                 return;
             }
-            LinearLayout page = startScreen("Challenge arena", 0, true);
+            LinearLayout page = startScreen("Challenge arena", TAB_CHALLENGE, true);
             addText(page, "Choose your next challenge", 22, INK, true);
             addText(page, "Solo quizzes are ready. The PvP arena is still coming soon.", 15, MUTED, false);
             addButton(page, "Browse solo quizzes", true, this::showCourses);
@@ -1265,12 +2080,4 @@ public final class MainActivity extends Activity {
         showLogin(null);
     }
 
-    @Override
-    public void onBackPressed() {
-        if (token != null && !token.isEmpty() && currentTab != 0) {
-            loadHome();
-        } else {
-            super.onBackPressed();
-        }
-    }
 }

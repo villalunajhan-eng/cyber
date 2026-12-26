@@ -116,8 +116,8 @@ final class OfflineStore extends SQLiteOpenHelper {
         byte[] existingVerifier = null;
         String existingCipher = null;
         try (Cursor cursor = getReadableDatabase().rawQuery(
-                "SELECT local_id,salt,verifier,password_cipher FROM accounts WHERE remote_id=? OR email=? COLLATE NOCASE OR username=? COLLATE NOCASE LIMIT 1",
-                new String[]{remoteId, email, username})) {
+                "SELECT local_id,salt,verifier,password_cipher FROM accounts WHERE remote_id=? OR email=? COLLATE NOCASE LIMIT 1",
+                new String[]{remoteId, email})) {
             if (cursor.moveToFirst()) {
                 localId = cursor.getString(0);
                 existingSalt = cursor.isNull(1) ? null : cursor.getBlob(1);
@@ -127,6 +127,14 @@ final class OfflineStore extends SQLiteOpenHelper {
         }
         if (localId == null) {
             localId = UUID.randomUUID().toString();
+        }
+        try (Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT 1 FROM accounts WHERE (email=? COLLATE NOCASE OR username=? COLLATE NOCASE) AND local_id<>? LIMIT 1",
+                new String[]{email, username, localId})) {
+            if (cursor.moveToFirst()) {
+                throw new IllegalArgumentException(
+                        "A different saved account already uses this email or username.");
+            }
         }
         ContentValues values = new ContentValues();
         values.put("local_id", localId);
