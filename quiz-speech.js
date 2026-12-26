@@ -99,11 +99,17 @@ export class KokoroSpeechWorker {
   }
 
   handleMessage(session, line) {
+    if (!line.trim()) return;
     let message;
     try {
       message = JSON.parse(line);
     } catch (error) {
-      this.fail(session, new Error(`Kokoro worker returned invalid JSON: ${error.message}`));
+      process.stderr.write(`[Kokoro worker] ignored non-protocol stdout: ${line.slice(0, 500)}\n`);
+      return;
+    }
+
+    if (!message || typeof message !== 'object' || Array.isArray(message)) {
+      process.stderr.write('[Kokoro worker] ignored a non-object protocol message.\n');
       return;
     }
 

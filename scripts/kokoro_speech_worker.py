@@ -1,5 +1,6 @@
 import argparse
 import base64
+from contextlib import redirect_stdout
 import json
 import os
 import subprocess
@@ -65,11 +66,12 @@ def main():
     arguments = parser.parse_args()
 
     try:
-        import numpy
-        import soundfile
-        from kokoro import KPipeline
+        with redirect_stdout(sys.stderr):
+            import numpy
+            import soundfile
+            from kokoro import KPipeline
 
-        pipeline = KPipeline(lang_code="a")
+            pipeline = KPipeline(lang_code="a")
     except Exception as error:
         print(json.dumps({"ready": False, "error": f"Kokoro failed to initialize ({type(error).__name__})."}), flush=True)
         print(f"Kokoro initialization failed: {type(error).__name__}", file=sys.stderr, flush=True)
@@ -84,7 +86,8 @@ def main():
             text = request.get("text")
             if not isinstance(text, str) or not text.strip() or len(text) > 3000:
                 raise ValueError("Speech text must be between 1 and 3000 characters.")
-            response = synthesize(pipeline, numpy, soundfile, text.strip(), arguments.rhubarb)
+            with redirect_stdout(sys.stderr):
+                response = synthesize(pipeline, numpy, soundfile, text.strip(), arguments.rhubarb)
             response["id"] = request_id
         except Exception as error:
             response = {
