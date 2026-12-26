@@ -31,7 +31,7 @@
       const error = new Error('The CyberWise server did not respond in time. Check your connection and try again.');
       error.networkError = true;
       reject(error);
-    }, path === '/api/v1/quiz/speech' ? 215000 : 28000);
+    }, path === '/api/v1/quiz/speech' ? 215000 : 95000);
     pending.set(id, {
       resolve: (value) => { clearTimeout(timeout); resolve(value); },
       reject: (error) => { clearTimeout(timeout); reject(error); },
