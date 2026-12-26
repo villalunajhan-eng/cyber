@@ -12,6 +12,8 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.text.InputType;
 import android.util.Log;
 import android.util.TypedValue;
@@ -87,6 +89,8 @@ public final class MainActivity extends Activity {
 
     private SharedPreferences preferences;
     private WebView website;
+    private TextToSpeech deviceSpeech;
+    private volatile boolean deviceSpeechReady;
     private View fullScreenView;
     private FrameLayout fullScreenContainer;
     private WebChromeClient.CustomViewCallback fullScreenCallback;
@@ -113,6 +117,7 @@ public final class MainActivity extends Activity {
         preferences = getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
         offlineStore = new OfflineStore(getApplicationContext());
         website = new WebView(this);
+        initializeDeviceSpeech();
         WebSettings settings = website.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -208,6 +213,12 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         hideCustomView();
+        if (deviceSpeech != null) {
+            deviceSpeech.stop();
+            deviceSpeech.shutdown();
+            deviceSpeech = null;
+            deviceSpeechReady = false;
+        }
         if (website != null) {
             website.stopLoading();
             website.removeJavascriptInterface("CyberWiseNative");
@@ -291,6 +302,53 @@ public final class MainActivity extends Activity {
                     : quizPreviousOrientation);
             getWindow().getDecorView().setSystemUiVisibility(active
                     ? immersiveQuizUiFlags() : quizPreviousSystemUiVisibility);
+        });
+    }
+
+    private void initializeDeviceSpeech() {
+        deviceSpeech = new TextToSpeech(getApplicationContext(), status -> {
+            if (status != TextToSpeech.SUCCESS || deviceSpeech == null) {
+                Log.w("CyberWise", "Device speech is unavailable.");
+                return;
+            }
+            int languageStatus = deviceSpeech.setLanguage(Locale.US);
+            if (languageStatus == TextToSpeech.LANG_MISSING_DATA
+                    || languageStatus == TextToSpeech.LANG_NOT_SUPPORTED) {
+                Log.w("CyberWise", "Device speech does not support English.");
+                return;
+            }
+            deviceSpeech.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override
+                public void onStart(String utteranceId) {
+                    reportDeviceSpeechEvent(utteranceId, "start", 0);
+                }
+
+                @Override
+                public void onDone(String utteranceId) {
+                    reportDeviceSpeechEvent(utteranceId, "done", 0);
+                }
+
+                @Override
+                public void onError(String utteranceId) {
+                    reportDeviceSpeechEvent(utteranceId, "error", 0);
+                }
+
+                @Override
+                public void onRangeStart(String utteranceId, int start, int end, int frame) {
+                    reportDeviceSpeechEvent(utteranceId, "range", start);
+                }
+            });
+            deviceSpeechReady = true;
+        });
+    }
+
+    private void reportDeviceSpeechEvent(String utteranceId, String event, int start) {
+        WebView view = website;
+        if (view == null || utteranceId == null) return;
+        String script = "window.__cyberwiseNativeSpeech&&window.__cyberwiseNativeSpeech("
+                + JSONObject.quote(utteranceId) + "," + JSONObject.quote(event) + "," + start + ")";
+        view.post(() -> {
+            if (website != null) website.evaluateJavascript(script, null);
         });
     }
 
@@ -697,6 +755,21 @@ public final class MainActivity extends Activity {
     }
 
     private final class OfflineBridge {
+        @JavascriptInterface
+        public boolean speakWithDeviceVoice(String utteranceId, String text) {
+            TextToSpeech speech = deviceSpeech;
+            if (!deviceSpeechReady || speech == null || utteranceId == null || text == null
+                    || text.trim().isEmpty() || text.length() > 3000) return false;
+            return speech.speak(text, TextToSpeech.QUEUE_FLUSH, new Bundle(), utteranceId)
+                    == TextToSpeech.SUCCESS;
+        }
+
+        @JavascriptInterface
+        public void stopDeviceVoice() {
+            TextToSpeech speech = deviceSpeech;
+            if (speech != null) speech.stop();
+        }
+
         @JavascriptInterface
         public void setQuizOrientation(boolean active) {
             MainActivity.this.setQuizOrientation(active);

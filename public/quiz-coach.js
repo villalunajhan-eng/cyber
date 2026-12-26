@@ -15,6 +15,9 @@
   let activeAudioSource;
   let audioSyncFrame;
   let speechRequestController;
+  let activeNativeSpeechId = '';
+  let nativeSpeechText = '';
+  let nativeSpeechSequence = 0;
   const csrfToken = form?.querySelector('input[name="csrf"]')?.value
     || decodeURIComponent(document.cookie.match(/(?:^|;\s*)cw_csrf=([^;]+)/)?.[1] || '');
 
@@ -163,6 +166,8 @@
 
   function cancelSpeech() {
     speechRun += 1;
+    window.CyberWiseNative?.stopDeviceVoice?.();
+    activeNativeSpeechId = '';
     window.clearInterval(fallbackTimer);
     fallbackTimer = undefined;
     speechRequestController?.abort();
@@ -215,6 +220,42 @@
       setMouth(frames[frameIndex++ % frames.length]);
     }, 110);
   }
+
+  function speakWithDeviceVoice(text) {
+    const bridge = window.CyberWiseNative;
+    if (!bridge || typeof bridge.speakWithDeviceVoice !== 'function') return false;
+    const utteranceId = `cyberwise-${Date.now()}-${++nativeSpeechSequence}`;
+    nativeSpeechText = text;
+    activeNativeSpeechId = utteranceId;
+    if (!bridge.speakWithDeviceVoice(utteranceId, text)) {
+      activeNativeSpeechId = '';
+      return false;
+    }
+    setSpeaking(true);
+    status.textContent = 'Using device voice with approximate lip sync.';
+    let frame = 0;
+    fallbackTimer = window.setInterval(() => {
+      setMouth([0, 3, 1, 2, 4, 5][frame++ % 6]);
+    }, 150);
+    return true;
+  }
+
+  window.__cyberwiseNativeSpeech = (utteranceId, event, start) => {
+    if (utteranceId !== activeNativeSpeechId) return;
+    if (event === 'range') {
+      window.clearInterval(fallbackTimer);
+      const word = nativeSpeechText.slice(Math.max(0, Number(start) || 0)).match(/^\S+/)?.[0];
+      if (word) animateWord(word);
+      return;
+    }
+    if (event === 'done' || event === 'error') {
+      window.clearInterval(fallbackTimer);
+      fallbackTimer = undefined;
+      activeNativeSpeechId = '';
+      setSpeaking(false);
+      status.textContent = event === 'done' ? 'Voice ready.' : 'Device voice could not finish speaking.';
+    }
+  };
 
   let browserFallbackNotice = '';
 
@@ -391,6 +432,7 @@
       if (error.name === 'AbortError' || run !== speechRun) return;
       browserFallbackNotice = `Browser voice fallback: ${error.message}`;
       status.textContent = browserFallbackNotice;
+      if (speakWithDeviceVoice(text)) return;
       if (supported) speakWithBrowser(text);
       else setMessage(browserFallbackNotice);
     } finally {
