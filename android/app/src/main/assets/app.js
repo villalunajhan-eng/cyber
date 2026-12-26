@@ -31,7 +31,7 @@
       const error = new Error('The CyberWise server did not respond in time. Check your connection and try again.');
       error.networkError = true;
       reject(error);
-    }, 28000);
+    }, path === '/api/v1/quiz/speech' ? 215000 : 28000);
     pending.set(id, {
       resolve: (value) => { clearTimeout(timeout); resolve(value); },
       reject: (error) => { clearTimeout(timeout); reject(error); },
@@ -408,13 +408,14 @@
       fieldsets[current].querySelector('legend')?.focus({ preventScroll: true });
     };
     previous.addEventListener('click', () => show(current - 1));
-    next.addEventListener('click', () => {
-      const answer = fieldsets[current].querySelector('input[type="radio"]:checked');
-      if (!answer) {
-        fieldsets[current].querySelector('input[type="radio"]')?.reportValidity();
-        return;
-      }
-      show(current + 1);
+    next.addEventListener('click', () => show(current + 1));
+    form.addEventListener('submit', (event) => {
+      const firstUnanswered = fieldsets.findIndex((fieldset) =>
+        !fieldset.querySelector('input[type="radio"]:checked'));
+      if (firstUnanswered < 0) return;
+      event.preventDefault();
+      show(firstUnanswered);
+      progress.textContent = `Question ${firstUnanswered + 1} of ${fieldsets.length} needs an answer before submitting.`;
     });
     show(0);
   };

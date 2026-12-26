@@ -639,19 +639,7 @@
       previousButton.addEventListener('click', () => {
         showQuestion(currentQuestion - 1, true);
       });
-      nextButton.addEventListener('click', () => {
-        const currentFieldset = fieldsets[currentQuestion];
-        if (pendingChecks.has(currentFieldset)) {
-          setMessage('Wait for your answer feedback before continuing.');
-          return;
-        }
-        if (!currentFieldset.querySelector('input[type="radio"]:checked')) {
-          currentFieldset.querySelector('input[type="radio"]')?.reportValidity();
-          setMessage('Choose an answer before continuing.');
-          return;
-        }
-        showQuestion(currentQuestion + 1, true);
-      });
+      nextButton.addEventListener('click', () => showQuestion(currentQuestion + 1, true));
       showQuestion(0, false);
     }
 
@@ -660,6 +648,14 @@
       if (pending) {
         event.preventDefault();
         setMessage('Wait for your answer feedback before submitting.');
+        return;
+      }
+      const firstUnanswered = fieldsets.findIndex((fieldset) =>
+        !fieldset.querySelector('input[type="radio"]:checked'));
+      if (firstUnanswered >= 0) {
+        event.preventDefault();
+        showQuestion(firstUnanswered, true);
+        setMessage(`Choose an answer for question ${firstUnanswered + 1} before submitting.`);
       }
     });
 
