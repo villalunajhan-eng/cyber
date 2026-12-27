@@ -83,8 +83,13 @@ async function translateChunk(text) {
   const cached = await translations.findOne({ key }, { projection: { translated: 1 } });
   if (cached?.translated) return cached.translated;
   const token = process.env.HF_TOKEN;
-  if (!token) throw new Error('Tagalog translation needs HF_TOKEN with Inference Providers access.');
-  const response = await fetch('https://router.huggingface.co/hf-inference/models/facebook/nllb-200-distilled-600M', {
+  if (!token) throw new Error('Tagalog translation needs HF_TOKEN with access to the private Inference Endpoint.');
+  const endpoint = process.env.NLLB_ENDPOINT_URL?.trim();
+  if (!endpoint) throw new Error('NLLB-200 is not currently available through Hugging Face serverless inference. Deploy a dedicated NLLB endpoint and set NLLB_ENDPOINT_URL.');
+  let endpointUrl;
+  try { endpointUrl = new URL(endpoint); } catch { throw new Error('NLLB_ENDPOINT_URL must be a valid HTTPS endpoint URL.'); }
+  if (endpointUrl.protocol !== 'https:') throw new Error('NLLB_ENDPOINT_URL must use HTTPS.');
+  const response = await fetch(endpointUrl, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ inputs: text, parameters: { src_lang: 'eng_Latn', tgt_lang: 'tgl_Latn', truncation: 'longest_first' } }),
