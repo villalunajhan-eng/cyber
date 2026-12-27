@@ -51,7 +51,11 @@ export class ArgosTranslationWorker {
     const child = spawn(this.pythonExecutable, [this.workerScriptPath], {
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
-      env: { ...process.env, ARGOS_DEVICE_TYPE: process.env.ARGOS_DEVICE_TYPE || 'cpu' },
+      env: {
+        ...process.env,
+        ARGOS_MODEL_PROVIDER: 'OPENNMT',
+        ARGOS_DEVICE_TYPE: process.env.ARGOS_DEVICE_TYPE || 'cpu',
+      },
     });
     const session = { child, nextId: 1, pending: new Map(), buffer: '' };
     session.ready = new Promise((resolve, reject) => {

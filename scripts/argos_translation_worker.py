@@ -25,7 +25,7 @@ try:
     if route is None:
         raise RuntimeError(
             f"Argos lists installed_pairs={pairs}, but did not load an en->tl route; "
-            f"package_dirs={settings.package_dirs}"
+            f"package_dirs={settings.package_dirs}, model_provider={settings.model_provider}"
         )
 except Exception as error:
     emit({"ready": False, "error": str(error)})
