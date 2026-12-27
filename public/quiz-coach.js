@@ -577,13 +577,6 @@
       const legend = fieldset.querySelector('legend');
       if (!legend) return;
 
-      const feedback = document.createElement('p');
-      feedback.className = 'quiz-answer-feedback';
-      feedback.hidden = true;
-      feedback.setAttribute('role', 'status');
-      feedback.setAttribute('aria-live', 'polite');
-      fieldset.append(feedback);
-
       const answerSubmit = document.createElement('button');
       answerSubmit.className = 'button quiz-answer-submit';
       answerSubmit.type = 'button';
@@ -618,16 +611,13 @@
 
     async function checkAnswer(input, answerSubmit) {
       const fieldset = input.closest('fieldset');
-      const feedback = fieldset?.querySelector('.quiz-answer-feedback');
-      if (!fieldset || !feedback || completedAnswers.has(fieldset) || pendingChecks.has(fieldset)) return;
+      if (!fieldset || completedAnswers.has(fieldset) || pendingChecks.has(fieldset)) return;
       pendingChecks.get(fieldset)?.controller.abort();
       cancelSpeech();
       const request = { controller: new AbortController(), answer: input.value };
       pendingChecks.set(fieldset, request);
       answerSubmit.disabled = true;
       fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => { choice.disabled = true; });
-      feedback.hidden = true;
-      feedback.textContent = '';
       setReaction('');
       setMessage('Checking your answer.');
       try {
@@ -657,32 +647,17 @@
         if (pendingChecks.get(fieldset) !== request
           || fieldset.querySelector('input[type="radio"]:checked')?.value !== request.answer) return;
         const reaction = result.isCorrect ? 'correct' : 'incorrect';
-        let feedbackText = result.isCorrect
-          ? `Correct. ${result.correctAnswer} ${result.explanation}`
-          : `Not quite. The best answer is ${result.correctAnswer}. ${result.explanation}`;
-        if (window.CyberWiseI18n?.language === 'tl') {
-          try { feedbackText = await window.CyberWiseI18n.translate(feedbackText); } catch { /* Keep the feedback readable if translation is unavailable. */ }
-        }
         const responseText = result.isCorrect
           ? 'Nice! You nailed it. Keep rolling.'
           : 'Oof, you fell for that one—damn. Shake it off; you’ll catch the next one.';
-        feedback.dataset.state = reaction;
-        feedback.lang = window.CyberWiseI18n?.language === 'tl' ? 'tl-PH' : 'en';
-        feedback.textContent = feedbackText;
-        feedback.hidden = false;
         fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => { choice.disabled = true; });
         answerSubmit.hidden = true;
         setReaction(result.isCorrect ? 'cheering' : 'frustrated');
-        message.lang = window.CyberWiseI18n?.language === 'tl' ? 'tl-PH' : 'en';
-        setMessage(responseText);
         await speak(responseText);
         completedAnswers.add(fieldset);
         refreshQuestionControls();
       } catch (error) {
         if (error.name === 'AbortError' || pendingChecks.get(fieldset) !== request) return;
-        feedback.dataset.state = 'unavailable';
-        feedback.textContent = 'Answer feedback is unavailable. Try submitting again.';
-        feedback.hidden = false;
         answerSubmit.disabled = false;
         fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => { choice.disabled = false; });
         setMessage('I could not check that answer. Try submitting again.');

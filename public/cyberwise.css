@@ -1274,10 +1274,7 @@ body.offline-mode .quiz-coach{display:none!important}
 .quiz-question-prev:hover{border-color:#8fca70;background:#f3faef}
 .quiz-question-nav button:focus-visible{outline:3px solid #4d9b3b55;outline-offset:2px}
 .quiz-result-listen{flex:none}
-.quiz-answer-feedback{margin:8px 0 0;padding:9px 12px;border:1px solid #d5e8c9;border-radius:12px;background:#f3faef;color:#304c2e;font-size:.74rem;line-height:1.4}
-.quiz-answer-feedback[hidden]{display:none!important}
-.quiz-answer-feedback[data-state="incorrect"]{border-color:#f1c0ae;background:#fff2ec;color:#773a29}
-.quiz-answer-feedback[data-state="error"]{border-color:#e7c889;background:#fff9e8;color:#654d20}
+.quiz-coach-message{display:none!important}
 .quiz-coach.is-frustrated:not(.is-speaking) .quiz-coach-face{animation:quiz-coach-grump .48s ease-in-out}
 .quiz-coach.is-cheering:not(.is-speaking) .quiz-coach-face,.quiz-coach.is-surprised:not(.is-speaking) .quiz-coach-face,.quiz-coach.is-excited:not(.is-speaking) .quiz-coach-face{animation:quiz-coach-cheer .5s ease-in-out}
 .quiz-coach.is-frustrated .quiz-coach-halo{border-color:#f0b89f;background:#fff0e8}
