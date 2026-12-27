@@ -135,7 +135,15 @@
     })[shape] ?? 0;
   }
 
-  function setMessage(text) {
+  let messageSequence = 0;
+  function setMessage(text, alreadyTranslated = false) {
+    const sequence = ++messageSequence;
+    if (!alreadyTranslated && window.CyberWiseI18n?.language === 'tl') {
+      window.CyberWiseI18n.translate(text).then((translated) => {
+        if (sequence === messageSequence) message.textContent = translated;
+      }).catch(() => { if (sequence === messageSequence) message.textContent = text; });
+      return;
+    }
     message.textContent = text;
   }
 
@@ -264,7 +272,7 @@
     cancelSpeech();
     const run = speechRun;
     const utterance = new window.SpeechSynthesisUtterance(text);
-    utterance.lang = 'en-US';
+    utterance.lang = document.documentElement.lang === 'tl-PH' ? 'fil-PH' : 'en-US';
     utterance.rate = 0.96;
     utterance.pitch = 1.05;
     hasWordBoundary = false;
@@ -401,6 +409,19 @@
     if (!voiceEnabled || !text) return;
     cancelSpeech();
     const run = speechRun;
+    if (window.CyberWiseI18n?.language === 'tl') {
+      try {
+        const translated = await window.CyberWiseI18n.translate(text);
+        if (run !== speechRun) return;
+        setMessage(translated, true);
+        if (speakWithDeviceVoice(translated)) return;
+        if (supported) speakWithBrowser(translated);
+        else status.textContent = 'Install or enable a Filipino voice on this device to hear the mascot.';
+      } catch (error) {
+        status.textContent = 'Tagalog voice is unavailable right now.';
+      }
+      return;
+    }
     const controller = new AbortController();
     speechRequestController = controller;
     const context = prepareAudioContext();

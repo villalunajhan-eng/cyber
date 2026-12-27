@@ -26,6 +26,10 @@ The Android APK bundles the website's public resources from `public` and display
 
 The app's API endpoint is configured in `android/app/src/main/java/com/cyberwise/app/ApiClient.java`. The APK does not load website pages from Render.
 
+## Language and translation
+
+Learners can choose English or Tagalog in Profile. Tagalog mode translates visible web and Android UI text through NLLB-200 and uses Filipino device speech for the mascot, with approximate mouth timing. Configure `HF_TOKEN` on the server with Hugging Face Inference Providers access to enable translation. Keep this token server-side and out of the APK. NLLB-200 is licensed for non-commercial use and its model card cautions against domain-specific legal text; review translations of legal and cybersecurity terms before relying on them.
+
 On Windows, build a debug APK with:
 
 ```powershell

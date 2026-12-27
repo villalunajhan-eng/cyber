@@ -72,6 +72,7 @@ public final class MainActivity extends Activity {
     private static final String TOKEN_KEY = "api_token";
     private static final String WEB_API_TOKEN_KEY = "web_api_token";
     private static final String WEB_API_USER_KEY = "web_api_user";
+    private static final String LANGUAGE_KEY = "app_language";
     private static final String APP_ASSET_HOST = "appassets.androidplatform.net";
     private static final String NEWS_CACHE = "news_catalog";
     private static final int INK = Color.rgb(20, 32, 54);
@@ -101,6 +102,7 @@ public final class MainActivity extends Activity {
     private final Object syncLock = new Object();
     private boolean syncInProgress;
     private String token;
+    private String currentLanguage = "en";
     private JSONObject currentUser;
     private LinearLayout root;
     private LinearLayout content;
@@ -115,6 +117,7 @@ public final class MainActivity extends Activity {
         getWindow().setStatusBarColor(INK);
         getWindow().setNavigationBarColor(INK);
         preferences = getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
+        currentLanguage = preferences.getString(LANGUAGE_KEY, "en");
         offlineStore = new OfflineStore(getApplicationContext());
         website = new WebView(this);
         initializeDeviceSpeech();
@@ -311,7 +314,7 @@ public final class MainActivity extends Activity {
                 Log.w("CyberWise", "Device speech is unavailable.");
                 return;
             }
-            int languageStatus = deviceSpeech.setLanguage(Locale.US);
+            int languageStatus = deviceSpeech.setLanguage(speechLocale());
             if (languageStatus == TextToSpeech.LANG_MISSING_DATA
                     || languageStatus == TextToSpeech.LANG_NOT_SUPPORTED) {
                 Log.w("CyberWise", "Device speech does not support English.");
@@ -350,6 +353,10 @@ public final class MainActivity extends Activity {
         view.post(() -> {
             if (website != null) website.evaluateJavascript(script, null);
         });
+    }
+
+    private Locale speechLocale() {
+        return "tl".equals(currentLanguage) ? new Locale("fil", "PH") : Locale.US;
     }
 
     private int immersiveQuizUiFlags() {
@@ -1035,7 +1042,61 @@ public final class MainActivity extends Activity {
             addBottomNavigation();
         }
         setContentView(root);
+        root.postDelayed(() -> translateNativeUi(root), 500);
         return content;
+    }
+
+    private void translateNativeUi(View view) {
+        if (!"tl".equals(currentLanguage) || token == null || token.isEmpty() || view == null) return;
+        List<TextView> labels = new ArrayList<>();
+        List<String> source = new ArrayList<>();
+        collectTranslatableViews(view, labels, source);
+        if (source.isEmpty()) return;
+        JSONObject payload = new JSONObject();
+        JSONArray strings = new JSONArray();
+        try {
+            for (String value : source) strings.put(value);
+            payload.put("texts", strings);
+        } catch (JSONException exception) {
+            return;
+        }
+        request("POST", "/api/v1/translations", payload, true, (status, result, error) -> {
+            if (error != null) {
+                showMessage("Tagalog translation is unavailable. Check HF_TOKEN on the server.");
+                return;
+            }
+            JSONArray translated = result.optJSONArray("translations");
+            if (translated == null || translated.length() != labels.size()) return;
+            for (int i = 0; i < labels.size(); i++) {
+                TextView label = labels.get(i);
+                if (label.isAttachedToWindow()) label.setText(translated.optString(i, source.get(i)));
+            }
+        });
+    }
+
+    private void collectTranslatableViews(View view, List<TextView> labels, List<String> source) {
+        if (view instanceof EditText) {
+            EditText field = (EditText) view;
+            if (field.getHint() != null && !field.getHint().toString().trim().isEmpty()) {
+                labels.add(field);
+                source.add(field.getHint().toString().trim());
+            }
+            return;
+        }
+        if (view instanceof TextView) {
+            String value = ((TextView) view).getText().toString().trim();
+            if (currentUser != null && (value.equals(currentUser.optString("full_name"))
+                    || value.equals(currentUser.optString("email"))
+                    || value.equals(currentUser.optString("username")))) return;
+            if (!value.isEmpty()) {
+                labels.add((TextView) view);
+                source.add(value);
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) collectTranslatableViews(group.getChildAt(i), labels, source);
+        }
     }
 
     private void addBottomNavigation() {
@@ -1262,6 +1323,9 @@ public final class MainActivity extends Activity {
     private void acceptSession(JSONObject response) {
         token = response.optString("token", "");
         currentUser = response.optJSONObject("user");
+        currentLanguage = currentUser == null ? "en" : currentUser.optString("language", "en");
+        preferences.edit().putString(LANGUAGE_KEY, currentLanguage).apply();
+        if (deviceSpeechReady && deviceSpeech != null) deviceSpeech.setLanguage(speechLocale());
         if (token.isEmpty() || currentUser == null) {
             clearSession();
             showMessage("The server returned an invalid sign-in response.");
@@ -1958,9 +2022,43 @@ public final class MainActivity extends Activity {
             return;
         }
         currentUser = user;
+        currentLanguage = "tl".equals(user.optString("language", "en")) ? "tl" : "en";
+        preferences.edit().putString(LANGUAGE_KEY, currentLanguage).apply();
+        if (deviceSpeechReady && deviceSpeech != null) deviceSpeech.setLanguage(speechLocale());
         LinearLayout page = startScreen("Profile", TAB_PROFILE, true);
         addText(page, "Make it yours", 22, INK, true);
         addText(page, "Your account details are shared with your CyberWise admin team.", 14, MUTED, false);
+
+        LinearLayout languageCard = addCard(page);
+        addText(languageCard, "App language", 18, INK, true);
+        addText(languageCard, "Choose English or Tagalog for your CyberWise experience.", 14, MUTED, false);
+        Spinner languagePicker = new Spinner(this);
+        ArrayAdapter<String> languageAdapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, new String[]{"English", "Tagalog"});
+        languageAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        languagePicker.setAdapter(languageAdapter);
+        languagePicker.setSelection("tl".equals(currentLanguage) ? 1 : 0);
+        languageCard.addView(languagePicker);
+        addButton(languageCard, "Save language", false, () -> {
+            JSONObject payload = new JSONObject();
+            try {
+                payload.put("language", languagePicker.getSelectedItemPosition() == 1 ? "tl" : "en");
+            } catch (JSONException exception) {
+                showMessage("Could not prepare language selection.");
+                return;
+            }
+            request("PATCH", "/api/v1/profile/language", payload, true, (status, result, error) -> {
+                if (error != null) {
+                    showMessage(error);
+                    return;
+                }
+                currentUser = result.optJSONObject("user");
+                currentLanguage = currentUser == null ? "en" : currentUser.optString("language", "en");
+                preferences.edit().putString(LANGUAGE_KEY, currentLanguage).apply();
+                if (deviceSpeechReady && deviceSpeech != null) deviceSpeech.setLanguage(speechLocale());
+                showProfile();
+            });
+        });
 
         JSONArray avatars = response.optJSONArray("avatars");
         Spinner avatarPicker = new Spinner(this);
