@@ -28,7 +28,7 @@ The app's API endpoint is configured in `android/app/src/main/java/com/cyberwise
 
 ## Language and translation
 
-Learners can choose English or Tagalog in Profile. Tagalog mode translates visible web and Android UI text through NLLB-200 and uses Filipino device speech for the mascot, with approximate mouth timing. NLLB-200 is not currently available through Hugging Face's serverless Inference Providers, so deploy a dedicated Inference Endpoint and set its URL as `NLLB_ENDPOINT_URL`. Set `HF_TOKEN` on the server to a token with access to that endpoint. Keep both values server-side and out of the APK. Dedicated endpoint usage can incur charges. NLLB-200 is licensed for non-commercial use and its model card cautions against domain-specific legal text; review translations of legal and cybersecurity terms before relying on them.
+Learners can choose English or Tagalog in Profile. Tagalog mode translates visible web and Android UI text through the locally installed English-to-Tagalog Argos Translate model and uses Filipino device speech for the mascot, with approximate mouth timing. The model runs in the server image and does not need an API token or paid inference endpoint. Translation quality can vary, so review legal and cybersecurity wording before relying on it.
 
 On Windows, build a debug APK with:
 

@@ -1062,7 +1062,7 @@ public final class MainActivity extends Activity {
         }
         request("POST", "/api/v1/translations", payload, true, (status, result, error) -> {
             if (error != null) {
-                showMessage("Tagalog translation is unavailable. Check HF_TOKEN on the server.");
+                showMessage("Tagalog translation is unavailable. Update the server and try again.");
                 return;
             }
             JSONArray translated = result.optJSONArray("translations");

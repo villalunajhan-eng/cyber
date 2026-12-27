@@ -60,7 +60,7 @@
         const notice = document.createElement('p');
         notice.className = 'flash';
         notice.setAttribute('role', 'status');
-        notice.textContent = 'Hindi available ang salin sa ngayon. Tingnan kung naka-configure ang NLLB translation.';
+        notice.textContent = 'Hindi available ang salin sa ngayon. Pakisubukan ulit pag na-update na ang server.';
         document.querySelector('main')?.prepend(notice);
         console.warn('CyberWise Tagalog translation failed:', error.message);
         return;

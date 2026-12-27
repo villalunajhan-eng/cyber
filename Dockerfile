@@ -4,6 +4,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     KOKORO_ENABLED=1 \
     KOKORO_PYTHON=/opt/kokoro/bin/python \
+    ARGOS_PYTHON=/opt/argos/bin/python \
+    ARGOS_PACKAGES_DIR=/opt/argos/packages \
+    ARGOS_DEVICE_TYPE=cpu \
+    ARGOS_CHUNK_TYPE=NONE \
     RHUBARB_PATH=/usr/local/bin/rhubarb
 
 RUN apt-get update \
@@ -26,6 +30,16 @@ RUN python3 -m venv /opt/kokoro \
     && /opt/kokoro/bin/pip install --no-cache-dir \
         --index-url https://download.pytorch.org/whl/cpu torch \
     && /opt/kokoro/bin/pip install --no-cache-dir -r requirements-kokoro.txt
+
+RUN python3 -m venv /opt/argos \
+    && /opt/argos/bin/pip install --no-cache-dir --upgrade pip \
+    && /opt/argos/bin/pip install --no-cache-dir argostranslate==1.11.0 \
+    && mkdir -p /opt/argos/packages \
+    && curl --fail --location --retry 3 \
+        https://argos-net.com/v1/translate-en_tl-1_9.argosmodel \
+        --output /tmp/translate-en-tl.argosmodel \
+    && /opt/argos/bin/python -c "from argostranslate import package; package.install_from_path('/tmp/translate-en-tl.argosmodel')" \
+    && rm -f /tmp/translate-en-tl.argosmodel
 
 RUN curl --fail --location --retry 3 \
         https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Linux.zip \

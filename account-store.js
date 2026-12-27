@@ -1,10 +1,12 @@
 import { MongoClient } from 'mongodb';
 import { createHash } from 'node:crypto';
+import { ArgosTranslationWorker } from './translation-worker.js';
 
 let client;
 let users;
 let counters;
 let translations;
+const argosTranslationWorker = new ArgosTranslationWorker();
 
 export async function connectAccountStore(uri) {
   if (!uri) throw new Error('MONGODB_URI is required for account storage.');
@@ -79,26 +81,11 @@ export async function saveAccount(account) {
 }
 
 async function translateChunk(text) {
-  const key = createHash('sha256').update(`eng_Latn\0tgl_Latn\0${text}`).digest('hex');
+  const key = createHash('sha256').update(`argos-en-tl-v1\0${text}`).digest('hex');
   const cached = await translations.findOne({ key }, { projection: { translated: 1 } });
   if (cached?.translated) return cached.translated;
-  const token = process.env.HF_TOKEN;
-  if (!token) throw new Error('Tagalog translation needs HF_TOKEN with access to the private Inference Endpoint.');
-  const endpoint = process.env.NLLB_ENDPOINT_URL?.trim();
-  if (!endpoint) throw new Error('NLLB-200 is not currently available through Hugging Face serverless inference. Deploy a dedicated NLLB endpoint and set NLLB_ENDPOINT_URL.');
-  let endpointUrl;
-  try { endpointUrl = new URL(endpoint); } catch { throw new Error('NLLB_ENDPOINT_URL must be a valid HTTPS endpoint URL.'); }
-  if (endpointUrl.protocol !== 'https:') throw new Error('NLLB_ENDPOINT_URL must use HTTPS.');
-  const response = await fetch(endpointUrl, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ inputs: text, parameters: { src_lang: 'eng_Latn', tgt_lang: 'tgl_Latn', truncation: 'longest_first' } }),
-    signal: AbortSignal.timeout(45000),
-  });
-  if (!response.ok) throw new Error(`NLLB translation returned HTTP ${response.status}.`);
-  const result = await response.json();
-  const translated = Array.isArray(result) ? result[0]?.translation_text : result?.translation_text;
-  if (typeof translated !== 'string' || !translated.trim()) throw new Error('NLLB returned no translated text.');
+  const translated = await argosTranslationWorker.translate(text);
+  if (typeof translated !== 'string' || !translated.trim()) throw new Error('Argos returned no translated text.');
   try {
     await translations.updateOne({ key }, { $set: { source: text, translated: translated.trim(), target: 'tl', updated_at: new Date() } }, { upsert: true });
   } catch (error) {
@@ -107,23 +94,31 @@ async function translateChunk(text) {
   return translated.trim();
 }
 
-function splitForNllb(text, maxChars = 950) {
+function splitForTranslation(text, maxChars = 500) {
   const sentences = String(text).split(/(?<=[.!?])\s+/);
   const chunks = [];
-  let current = '';
   for (const sentence of sentences) {
-    if (current && current.length + sentence.length + 1 > maxChars) { chunks.push(current); current = ''; }
-    if (sentence.length > maxChars) {
-      for (let offset = 0; offset < sentence.length; offset += maxChars) chunks.push(sentence.slice(offset, offset + maxChars));
-    } else current += `${current ? ' ' : ''}${sentence}`;
+    if (sentence.length <= maxChars) {
+      if (sentence.trim()) chunks.push(sentence.trim());
+      continue;
+    }
+    const words = sentence.split(/\s+/);
+    let segment = '';
+    for (const word of words) {
+      if (segment && segment.length + word.length + 1 > maxChars) {
+        chunks.push(segment);
+        segment = '';
+      }
+      segment += `${segment ? ' ' : ''}${word}`;
+    }
+    if (segment) chunks.push(segment);
   }
-  if (current) chunks.push(current);
   return chunks;
 }
 
 export async function translateToTagalog(text) {
   if (!translations) throw new Error('MongoDB translation cache is not connected.');
-  const chunks = splitForNllb(text);
+  const chunks = splitForTranslation(text);
   const translated = [];
   for (const chunk of chunks) translated.push(await translateChunk(chunk));
   return translated.join(' ');
@@ -143,5 +138,6 @@ export async function translateBatchToTagalog(texts) {
 }
 
 export async function closeAccountStore() {
+  await argosTranslationWorker.stop();
   await client?.close();
 }
