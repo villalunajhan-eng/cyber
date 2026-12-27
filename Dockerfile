@@ -8,7 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     ARGOS_PACKAGES_DIR=/opt/argos/packages \
     ARGOS_MODEL_PROVIDER=OPENNMT \
     ARGOS_DEVICE_TYPE=cpu \
-    ARGOS_CHUNK_TYPE=DEFAULT \
+    ARGOS_CHUNK_TYPE=MINISBD \
     RHUBARB_PATH=/usr/local/bin/rhubarb
 
 RUN apt-get update \
@@ -39,7 +39,7 @@ RUN python3 -m venv /opt/argos \
     && curl --fail --location --retry 3 \
         https://argos-net.com/v1/translate-en_tl-1_9.argosmodel \
         --output /tmp/translate-en-tl.argosmodel \
-    && ARGOS_PACKAGES_DIR=/opt/argos/packages ARGOS_MODEL_PROVIDER=OPENNMT /opt/argos/bin/python -c "from argostranslate import package, translate, settings; package.install_from_path('/tmp/translate-en-tl.argosmodel'); packages=package.get_installed_packages(); pairs=[(p.from_code,p.to_code,p.type) for p in packages]; source=translate.get_language_from_code('en'); target=translate.get_language_from_code('tl'); route=source.get_translation(target) if source and target else None; print('Argos provider:', settings.model_provider, 'installed packages:', pairs, 'route loaded:', route is not None); assert route is not None, 'English-to-Tagalog Argos route was not loaded'" \
+    && ARGOS_PACKAGES_DIR=/opt/argos/packages ARGOS_MODEL_PROVIDER=OPENNMT ARGOS_CHUNK_TYPE=MINISBD /opt/argos/bin/python -c "from argostranslate import package, translate, settings; package.install_from_path('/tmp/translate-en-tl.argosmodel'); packages=package.get_installed_packages(); pairs=[(p.from_code,p.to_code,p.type) for p in packages]; source=translate.get_language_from_code('en'); target=translate.get_language_from_code('tl'); route=source.get_translation(target) if source and target else None; print('Argos provider:', settings.model_provider, 'chunk_type:', settings.chunk_type, 'installed packages:', pairs, 'route loaded:', route is not None); assert route is not None, 'English-to-Tagalog Argos route was not loaded'; result=route.translate('Hello world.'); print('Argos translation smoke check:', result); assert result.strip(), 'Argos returned an empty translation'" \
     && rm -f /tmp/translate-en-tl.argosmodel
 
 RUN curl --fail --location --retry 3 \

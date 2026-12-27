@@ -54,7 +54,7 @@ export class ArgosTranslationWorker {
       env: {
         ...process.env,
         ARGOS_MODEL_PROVIDER: 'OPENNMT',
-        ARGOS_CHUNK_TYPE: 'DEFAULT',
+        ARGOS_CHUNK_TYPE: 'MINISBD',
         ARGOS_DEVICE_TYPE: process.env.ARGOS_DEVICE_TYPE || 'cpu',
       },
     });
