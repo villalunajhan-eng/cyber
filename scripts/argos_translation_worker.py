@@ -8,15 +8,25 @@ def emit(value):
 
 
 try:
-    from argostranslate import translate
+    from argostranslate import package, settings, translate
 
+    packages = package.get_installed_packages()
+    pairs = [(item.from_code, item.to_code) for item in packages]
+    if ("en", "tl") not in pairs:
+        raise RuntimeError(
+            f"English-to-Tagalog model is not installed; "
+            f"package_dirs={settings.package_dirs}, installed_pairs={pairs}"
+        )
     source = translate.get_language_from_code("en")
     target = translate.get_language_from_code("tl")
     if source is None or target is None:
-        raise RuntimeError("English-to-Tagalog model is missing from the server image.")
+        raise RuntimeError(f"Argos did not load installed languages; installed_pairs={pairs}")
     route = source.get_translation(target)
     if route is None:
-        raise RuntimeError("English-to-Tagalog model is not installed on the server.")
+        raise RuntimeError(
+            f"Argos lists installed_pairs={pairs}, but did not load an en->tl route; "
+            f"package_dirs={settings.package_dirs}"
+        )
 except Exception as error:
     emit({"ready": False, "error": str(error)})
     sys.exit(1)

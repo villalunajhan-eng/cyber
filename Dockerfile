@@ -38,7 +38,7 @@ RUN python3 -m venv /opt/argos \
     && curl --fail --location --retry 3 \
         https://argos-net.com/v1/translate-en_tl-1_9.argosmodel \
         --output /tmp/translate-en-tl.argosmodel \
-    && /opt/argos/bin/python -c "from argostranslate import package; package.install_from_path('/tmp/translate-en-tl.argosmodel')" \
+    && ARGOS_PACKAGES_DIR=/opt/argos/packages /opt/argos/bin/python -c "from argostranslate import package; package.install_from_path('/tmp/translate-en-tl.argosmodel'); packages=package.get_installed_packages(); pairs=[(p.from_code,p.to_code) for p in packages]; print('Installed Argos translation pairs:', pairs); assert ('en','tl') in pairs, 'English-to-Tagalog Argos package was not installed'" \
     && rm -f /tmp/translate-en-tl.argosmodel
 
 RUN curl --fail --location --retry 3 \
