@@ -52,6 +52,28 @@
     'Whoops, here is the clue to remember.',
     'Oh, tricky one! Let us review it together.',
   ];
+  const correctReactions = [
+    'Well damn, look at you being competent for once.',
+    'Okay, you got it right. Do not let it go to your head.',
+    'Correct. The brain cell showed up today.',
+    'Nice one, you menace. Guess the practice is working.',
+    'Right answer. You can stop looking so surprised.',
+    'Damn, you nailed it. Someone is learning.',
+    'Look at that, a correct answer. Miracles do happen.',
+    'Yep, you got it. Smug face earned, I guess.',
+  ];
+  const incorrectReactions = [
+    'Nope, that was rough as hell. Read those clues next time.',
+    'Wrong. That answer took a bold turn into nonsense.',
+    'Not it, genius. The clue was right there.',
+    'Well shit, that guess face-planted. Reset for the next one.',
+    'Incorrect. Did your brain take a coffee break or what?',
+    'Wrong call, champ. Shake it off and read the clues.',
+    'That answer was cooked. Damn, recover on the next one.',
+    'Big swing, wrong direction. You got the next one, probably.',
+  ];
+  let lastCorrectReaction = '';
+  let lastIncorrectReaction = '';
   let riveInstance;
   let riveInputs = [];
   let riveAnimationName;
@@ -159,6 +181,11 @@
     coach.classList.remove('has-emotion');
     setRiveInput(['emotion', 'mood'], 0);
     setMouth(currentMouth);
+  }
+
+  function randomReaction(lines, previous) {
+    const choices = lines.filter((line) => line !== previous);
+    return choices[Math.floor(Math.random() * choices.length)] || lines[0];
   }
 
   function setSpeaking(isSpeaking) {
@@ -648,8 +675,8 @@
           || fieldset.querySelector('input[type="radio"]:checked')?.value !== request.answer) return;
         const reaction = result.isCorrect ? 'correct' : 'incorrect';
         const responseText = result.isCorrect
-          ? 'Nice! You nailed it. Keep rolling.'
-          : 'Oof, you fell for that one—damn. Shake it off; you’ll catch the next one.';
+          ? (lastCorrectReaction = randomReaction(correctReactions, lastCorrectReaction))
+          : (lastIncorrectReaction = randomReaction(incorrectReactions, lastIncorrectReaction));
         fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => { choice.disabled = true; });
         answerSubmit.hidden = true;
         setReaction(result.isCorrect ? 'cheering' : 'frustrated');
