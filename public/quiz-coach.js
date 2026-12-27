@@ -436,18 +436,18 @@
     if (!voiceEnabled || !text) return;
     cancelSpeech();
     const run = speechRun;
+    let spokenText = text;
     if (window.CyberWiseI18n?.language === 'tl') {
       try {
-        const translated = await window.CyberWiseI18n.translate(text);
+        spokenText = await window.CyberWiseI18n.translate(text);
         if (run !== speechRun) return;
-        setMessage(translated, true);
-        if (speakWithDeviceVoice(translated)) return;
-        if (supported) speakWithBrowser(translated);
-        else status.textContent = 'Install or enable a Filipino voice on this device to hear the mascot.';
+        setMessage(spokenText, true);
+        if (speakWithDeviceVoice(spokenText)) return;
       } catch (error) {
-        status.textContent = 'Tagalog voice is unavailable right now.';
+        spokenText = text;
+        setMessage(text);
+        status.textContent = 'Tagalog translation is unavailable; trying the English voice.';
       }
-      return;
     }
     const controller = new AbortController();
     speechRequestController = controller;
@@ -458,8 +458,8 @@
       });
     }
 
-    const sentences = text.match(/[^.!?]+[.!?]*/g)?.map((chunk) => chunk.trim()).filter(Boolean) || [text];
-    const chunks = text.length <= 3000 ? [text] : sentences;
+    const sentences = spokenText.match(/[^.!?]+[.!?]*/g)?.map((chunk) => chunk.trim()).filter(Boolean) || [spokenText];
+    const chunks = spokenText.length <= 3000 ? [spokenText] : sentences;
     const settle = (promise) => promise.then(
       (clip) => ({ clip }),
       (error) => ({ error }),
@@ -480,8 +480,8 @@
       if (error.name === 'AbortError' || run !== speechRun) return;
       browserFallbackNotice = `Browser voice fallback: ${error.message}`;
       status.textContent = browserFallbackNotice;
-      if (speakWithDeviceVoice(text)) return;
-      if (supported) speakWithBrowser(text);
+      if (speakWithDeviceVoice(spokenText)) return;
+      if (supported) speakWithBrowser(spokenText);
       else setMessage(browserFallbackNotice);
     } finally {
       if (speechRequestController === controller) speechRequestController = undefined;
