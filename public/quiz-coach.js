@@ -680,16 +680,17 @@
         fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => { choice.disabled = true; });
         answerSubmit.hidden = true;
         setReaction(result.isCorrect ? 'cheering' : 'frustrated');
-        await speak(responseText);
         completedAnswers.add(fieldset);
         refreshQuestionControls();
+        void speak(responseText).catch((error) => console.error('Mascot speech failed:', error));
       } catch (error) {
         if (error.name === 'AbortError' || pendingChecks.get(fieldset) !== request) return;
         answerSubmit.disabled = false;
         fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => { choice.disabled = false; });
         setMessage('I could not check that answer. Try submitting again.');
         setReaction('confused');
-        await speak('I could not check that answer. Try submitting again.');
+        void speak('I could not check that answer. Try submitting again.')
+          .catch((speechError) => console.error('Mascot speech failed:', speechError));
       } finally {
         if (pendingChecks.get(fieldset) === request) {
           pendingChecks.delete(fieldset);
