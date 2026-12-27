@@ -1,6 +1,6 @@
 # CyberWise
 
-A dependency free cybersecurity awareness platform built with Node.js and SQLite. Node 22.5 or newer is required because the app uses the built in `node:sqlite` module.
+A cybersecurity awareness platform built with Node.js, MongoDB, and SQLite. Node 22.5 or newer is required because the app uses the built in `node:sqlite` module.
 
 ## Run locally
 
@@ -12,16 +12,17 @@ A dependency free cybersecurity awareness platform built with Node.js and SQLite
    $env:CYBERWISE_ADMIN_PASSWORD = "choose-a-long-password"
    $env:CYBERWISE_ADMIN_NAME = "CyberWise Admin"
    $env:SESSION_SECRET = "replace-with-a-long-random-secret"
+   $env:MONGODB_URI = "mongodb+srv://username:password@cluster.example.mongodb.net/cyberwise"
    npm.cmd start
    ```
 
 3. Visit http://localhost:3000.
 
-The administrator is created only when that email does not already exist. Change `SESSION_SECRET` to a persistent random value before deploying, or sessions will be invalidated whenever the server restarts. `CYBERWISE_DB` can point to a persistent SQLite file; by default `cyberwise.sqlite` is created in the current directory. Register learner accounts from the public registration page.
+The administrator is created only when that email does not already exist. Set `MONGODB_URI` to the MongoDB connection string; learner and administrator accounts are stored in MongoDB and shared by the website and Android API. The connection string stays on the server. Existing SQLite users are copied into MongoDB at startup when they are not already present. `SESSION_SECRET` should be a persistent random value or website sessions will be invalidated whenever the server restarts. Quiz content, learning progress, and other app data continue to use SQLite.
 
 ## Android app
 
-The Android APK bundles the website's public resources from `public` and displays its learner screens in a local WebView. Rebuild the APK after changing website resources to include the updates. Account registration and sign-in use the CyberWise API; account credentials are not saved for offline sign-in. A no-account guest option is available offline; guest sessions are temporary, start at the first course level, and do not save quiz answers or progress. Registered learners need an internet connection to sign in and submit scored quizzes. PvP and the leaderboard require internet access; administrators continue to manage content and users on the website.
+The Android APK bundles the website's public resources from `public` and displays its learner screens in a local WebView. Account registration and sign-in use the CyberWise API, which stores accounts in MongoDB; the APK never receives the MongoDB connection string. Rebuild the APK only when Android client code or bundled resources change. A no-account guest option is available offline; guest sessions are temporary, start at the first course level, and do not save quiz answers or progress. Registered learners need an internet connection to sign in and submit scored quizzes. PvP and the leaderboard require internet access; administrators continue to manage content and users on the website.
 
 The app's API endpoint is configured in `android/app/src/main/java/com/cyberwise/app/ApiClient.java`. The APK does not load website pages from Render.
 
