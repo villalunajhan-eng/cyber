@@ -8,7 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     ARGOS_PACKAGES_DIR=/opt/argos/packages \
     ARGOS_MODEL_PROVIDER=OPENNMT \
     ARGOS_DEVICE_TYPE=cpu \
-    ARGOS_CHUNK_TYPE=NONE \
+    ARGOS_CHUNK_TYPE=DEFAULT \
     RHUBARB_PATH=/usr/local/bin/rhubarb
 
 RUN apt-get update \
