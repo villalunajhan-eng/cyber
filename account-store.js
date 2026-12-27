@@ -1,12 +1,11 @@
 import { MongoClient } from 'mongodb';
 import { createHash } from 'node:crypto';
-import { ArgosTranslationWorker } from './translation-worker.js';
+import { translateGoogleTexts } from './google-translate.js';
 
 let client;
 let users;
 let counters;
 let translations;
-const argosTranslationWorker = new ArgosTranslationWorker();
 
 export async function connectAccountStore(uri) {
   if (!uri) throw new Error('MONGODB_URI is required for account storage.');
@@ -80,19 +79,7 @@ export async function saveAccount(account) {
   await users.updateOne({ localId: account.localId }, { $set: fields }, { upsert: true });
 }
 
-async function translateChunk(text) {
-  const key = createHash('sha256').update(`argos-en-tl-v1\0${text}`).digest('hex');
-  const cached = await translations.findOne({ key }, { projection: { translated: 1 } });
-  if (cached?.translated) return cached.translated;
-  const translated = await argosTranslationWorker.translate(text);
-  if (typeof translated !== 'string' || !translated.trim()) throw new Error('Argos returned no translated text.');
-  try {
-    await translations.updateOne({ key }, { $set: { source: text, translated: translated.trim(), target: 'tl', updated_at: new Date() } }, { upsert: true });
-  } catch (error) {
-    if (error?.code !== 11000) throw error;
-  }
-  return translated.trim();
-}
+const translationKey = text => createHash('sha256').update(`google-en-tl-v1\0${text}`).digest('hex');
 
 function splitForTranslation(text, maxChars = 500) {
   const sentences = String(text).split(/(?<=[.!?])\s+/);
@@ -105,6 +92,14 @@ function splitForTranslation(text, maxChars = 500) {
     const words = sentence.split(/\s+/);
     let segment = '';
     for (const word of words) {
+      if (word.length > maxChars) {
+        if (segment) chunks.push(segment);
+        segment = '';
+        for (let offset = 0; offset < word.length; offset += maxChars) {
+          chunks.push(word.slice(offset, offset + maxChars));
+        }
+        continue;
+      }
       if (segment && segment.length + word.length + 1 > maxChars) {
         chunks.push(segment);
         segment = '';
@@ -116,28 +111,58 @@ function splitForTranslation(text, maxChars = 500) {
   return chunks;
 }
 
-export async function translateToTagalog(text) {
+async function translateChunks(chunks) {
   if (!translations) throw new Error('MongoDB translation cache is not connected.');
-  const chunks = splitForTranslation(text);
-  const translated = [];
-  for (const chunk of chunks) translated.push(await translateChunk(chunk));
-  return translated.join(' ');
+  const unique = [...new Set(chunks)];
+  if (!unique.length) return new Map();
+  const keys = unique.map(translationKey);
+  const cached = await translations.find({ key: { $in: keys } })
+    .project({ key: 1, translated: 1 })
+    .toArray();
+  const translated = new Map(cached.map(item => [item.key, item.translated]));
+  const missing = unique.filter((text, index) => !translated.has(keys[index]));
+  for (let offset = 0; offset < missing.length; offset += 50) {
+    const batch = missing.slice(offset, offset + 50);
+    const results = await translateGoogleTexts(batch);
+    await Promise.all(batch.map(async (source, index) => {
+      const value = results[index].trim();
+      translated.set(translationKey(source), value);
+      try {
+        await translations.updateOne(
+          { key: translationKey(source) },
+          { $set: { source, translated: value, target: 'tl', provider: 'google', updated_at: new Date() } },
+          { upsert: true },
+        );
+      } catch (error) {
+        if (error?.code !== 11000) throw error;
+      }
+    }));
+  }
+  return translated;
 }
 
-export async function translateBatchToTagalog(texts) {
-  const unique = [...new Set(texts.map((text) => String(text || '').trim()).filter(Boolean))];
-  const output = new Map();
-  let cursor = 0;
-  await Promise.all(Array.from({ length: Math.min(4, unique.length) }, async () => {
-    while (cursor < unique.length) {
-      const text = unique[cursor++];
-      output.set(text, await translateToTagalog(text));
-    }
-  }));
-  return texts.map((text) => output.get(String(text || '').trim()) || text);
+export async function translateBatchToTagalog(texts, { excludedValues = [] } = {}) {
+  const exclusions = excludedValues
+    .map(value => String(value || '').trim().toLocaleLowerCase())
+    .filter(value => value.length >= 3);
+  const originals = texts.map(text => String(text || '').trim());
+  const eligible = originals.filter(text => (
+    text
+    && !/@/.test(text)
+    && !exclusions.some(value => {
+      const normalized = text.toLocaleLowerCase();
+      return normalized === value || (/\s/.test(value) && normalized.includes(value));
+    })
+  ));
+  const textChunks = new Map([...new Set(eligible)].map(text => [text, splitForTranslation(text)]));
+  const allChunks = [...textChunks.values()].flat();
+  const translated = await translateChunks(allChunks);
+  return originals.map((text, index) => {
+    if (!text || !eligible.includes(text)) return texts[index];
+    return textChunks.get(text).map(chunk => translated.get(translationKey(chunk)) || chunk).join(' ');
+  });
 }
 
 export async function closeAccountStore() {
-  await argosTranslationWorker.stop();
   await client?.close();
 }

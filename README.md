@@ -28,7 +28,7 @@ The app's API endpoint is configured in `android/app/src/main/java/com/cyberwise
 
 ## Language and translation
 
-Learners can choose English or Tagalog in Profile. Tagalog mode translates visible web and Android UI text through the locally installed English-to-Tagalog Argos Translate model and uses Filipino device speech for the mascot, with approximate mouth timing. The model runs in the server image and does not need an API token or paid inference endpoint. Translation quality can vary, so review legal and cybersecurity wording before relying on it.
+Learners can choose English or Tagalog in Profile. Tagalog mode translates visible web and Android UI text with Google Cloud Translation and uses Filipino device speech for the mascot, with approximate mouth timing. Configure `GOOGLE_TRANSLATE_API_KEY` on the server and enable/bill the Cloud Translation API in Google Cloud. Requests are cached in MongoDB. Profile identifiers and personal account areas are excluded from translation requests; other submitted UI text is sent to Google. Translation quality can vary, so review legal and cybersecurity wording before relying on it.
 
 On Windows, build a debug APK with:
 
@@ -43,7 +43,7 @@ The APK is written to `android\app\build\outputs\apk\debug\app-debug.apk`.
 
 The quiz mascot uses the Rive animation in `public/untitled.riv`. To generate speech on the server with [Kokoro](https://github.com/hexgrad/kokoro) and align mouth shapes with [Rhubarb Lip Sync](https://github.com/DanielSWolf/rhubarb-lip-sync), install Python 3, Kokoro's dependencies, eSpeak NG, and the Rhubarb command-line binary.
 
-Tagalog quiz speech can also use Meta's `facebook/mms-tts-fil` Filipino MMS-TTS model. Set `MMS_ENABLED=1` and `MMS_PYTHON` to a Python environment with `requirements-mms.txt` installed. The Docker deployment installs MMS-TTS automatically and uses it before Kokoro. MMS-TTS generates Filipino speech from the Tagalog text produced by the local translation pipeline; it is not a text translator.
+Tagalog quiz speech can also use Meta's `facebook/mms-tts-fil` Filipino MMS-TTS model. Set `MMS_ENABLED=1` and `MMS_PYTHON` to a Python environment with `requirements-mms.txt` installed. The Docker deployment installs MMS-TTS automatically and uses it before Kokoro. MMS-TTS generates Filipino speech from Tagalog text; it is not a text translator. On low-memory instances, the local speech models stay unloaded and the quiz uses browser or device speech.
 
 On Windows, install eSpeak NG and Rhubarb for Windows, then run:
 

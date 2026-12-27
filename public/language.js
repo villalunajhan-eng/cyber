@@ -24,10 +24,11 @@
 
   async function translateTree(root = document.body) {
     if (stopped || !root) return;
+    const protectedContent = '[data-no-translate], .navuser, .sidebar-user, .game-player-header, .welcome-panel h1, .activity-feed, table tbody, .pvp-rank-identity';
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         const value = node.nodeValue?.trim();
-        if (!value || node.parentElement?.closest('script,style,textarea,[data-no-translate]')) return NodeFilter.FILTER_REJECT;
+        if (!value || node.parentElement?.closest(`script,style,textarea,${protectedContent}`)) return NodeFilter.FILTER_REJECT;
         if (translated.has(node)) return NodeFilter.FILTER_REJECT;
         return NodeFilter.FILTER_ACCEPT;
       },
@@ -42,7 +43,7 @@
     for (const element of elements) {
       for (const attribute of ['placeholder', 'title', 'aria-label', 'alt']) {
         const value = element.getAttribute(attribute)?.trim();
-        if (value && !element.closest('script,style,[data-no-translate]')) entries.push({ value, apply: (next) => element.setAttribute(attribute, next) });
+        if (value && !element.closest(`script,style,${protectedContent}`)) entries.push({ value, apply: (next) => element.setAttribute(attribute, next) });
       }
       if (element instanceof HTMLInputElement && ['button', 'submit', 'reset'].includes(element.type) && element.value.trim()) {
         entries.push({ value: element.value.trim(), apply: (next) => { element.value = next; } });
