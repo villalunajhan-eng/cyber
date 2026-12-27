@@ -570,6 +570,8 @@
 
     const fieldsets = [...form.querySelectorAll('fieldset')];
     const pendingChecks = new WeakMap();
+    const completedAnswers = new WeakSet();
+    let refreshQuestionControls = () => {};
     const answerCheckUrl = form.action.replace(/\/submit$/, '/answer-check');
     fieldsets.forEach((fieldset, index) => {
       const legend = fieldset.querySelector('legend');
@@ -581,6 +583,20 @@
       feedback.setAttribute('role', 'status');
       feedback.setAttribute('aria-live', 'polite');
       fieldset.append(feedback);
+
+      const answerSubmit = document.createElement('button');
+      answerSubmit.className = 'button quiz-answer-submit';
+      answerSubmit.type = 'button';
+      answerSubmit.textContent = 'Submit answer';
+      answerSubmit.addEventListener('click', () => {
+        const selected = fieldset.querySelector('input[type="radio"]:checked');
+        if (!selected) {
+          setMessage('Pick an answer first, then submit it.');
+          return;
+        }
+        checkAnswer(selected, answerSubmit);
+      });
+      fieldset.append(answerSubmit);
 
       const listen = document.createElement('button');
       listen.className = 'quiz-question-listen';
@@ -600,14 +616,16 @@
       listenButtons.push(listen);
     });
 
-    async function checkAnswer(input) {
+    async function checkAnswer(input, answerSubmit) {
       const fieldset = input.closest('fieldset');
       const feedback = fieldset?.querySelector('.quiz-answer-feedback');
-      if (!fieldset || !feedback) return;
+      if (!fieldset || !feedback || completedAnswers.has(fieldset) || pendingChecks.has(fieldset)) return;
       pendingChecks.get(fieldset)?.controller.abort();
       cancelSpeech();
       const request = { controller: new AbortController(), answer: input.value };
       pendingChecks.set(fieldset, request);
+      answerSubmit.disabled = true;
+      fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => { choice.disabled = true; });
       feedback.hidden = true;
       feedback.textContent = '';
       setReaction('');
@@ -639,27 +657,42 @@
         if (pendingChecks.get(fieldset) !== request
           || fieldset.querySelector('input[type="radio"]:checked')?.value !== request.answer) return;
         const reaction = result.isCorrect ? 'correct' : 'incorrect';
+        let feedbackText = result.isCorrect
+          ? `Correct. ${result.correctAnswer} ${result.explanation}`
+          : `Not quite. The best answer is ${result.correctAnswer}. ${result.explanation}`;
+        if (window.CyberWiseI18n?.language === 'tl') {
+          try { feedbackText = await window.CyberWiseI18n.translate(feedbackText); } catch { /* Keep the feedback readable if translation is unavailable. */ }
+        }
         const responseText = result.isCorrect
-          ? `Nice catch! That's correct. ${result.explanation}`
-          : `${incorrectOpeners[Math.floor(Math.random() * incorrectOpeners.length)]} The best answer is ${result.correctAnswer}. ${result.explanation}`;
+          ? 'Nice! You nailed it. Keep rolling.'
+          : 'Oof, you fell for that one—damn. Shake it off; you’ll catch the next one.';
         feedback.dataset.state = reaction;
-        feedback.lang = 'en';
-        feedback.textContent = responseText;
+        feedback.lang = window.CyberWiseI18n?.language === 'tl' ? 'tl-PH' : 'en';
+        feedback.textContent = feedbackText;
         feedback.hidden = false;
+        fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => { choice.disabled = true; });
+        answerSubmit.hidden = true;
         setReaction(result.isCorrect ? 'cheering' : 'frustrated');
-        message.lang = 'en';
+        message.lang = window.CyberWiseI18n?.language === 'tl' ? 'tl-PH' : 'en';
         setMessage(responseText);
-        speak(responseText);
+        await speak(responseText);
+        completedAnswers.add(fieldset);
+        refreshQuestionControls();
       } catch (error) {
         if (error.name === 'AbortError' || pendingChecks.get(fieldset) !== request) return;
         feedback.dataset.state = 'unavailable';
-        feedback.textContent = 'Answer feedback is unavailable right now. Keep going and submit the quiz to see your results.';
+        feedback.textContent = 'Answer feedback is unavailable. Try submitting again.';
         feedback.hidden = false;
-        setMessage('I cannot check that answer right now. Keep going, and I will review your results when you submit the quiz.');
+        answerSubmit.disabled = false;
+        fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => { choice.disabled = false; });
+        setMessage('I could not check that answer. Try submitting again.');
         setReaction('confused');
-        speak(message.textContent);
+        await speak('I could not check that answer. Try submitting again.');
       } finally {
-        if (pendingChecks.get(fieldset) === request) pendingChecks.delete(fieldset);
+        if (pendingChecks.get(fieldset) === request) {
+          pendingChecks.delete(fieldset);
+          refreshQuestionControls();
+        }
       }
     }
 
@@ -686,6 +719,12 @@
       navigation.append(previousButton, nextButton, submitButton);
 
       let currentQuestion = 0;
+      refreshQuestionControls = () => {
+        const active = fieldsets[currentQuestion];
+        const answered = completedAnswers.has(active);
+        nextButton.disabled = !answered || pendingChecks.has(active);
+        submitButton.disabled = fieldsets.some((fieldset) => !completedAnswers.has(fieldset));
+      };
       function showQuestion(index, moveFocus) {
         currentQuestion = index;
         fieldsets.forEach((fieldset, fieldsetIndex) => {
@@ -696,6 +735,7 @@
         previousButton.hidden = currentQuestion === 0;
         nextButton.hidden = currentQuestion === fieldsets.length - 1;
         submitButton.hidden = currentQuestion !== fieldsets.length - 1;
+        refreshQuestionControls();
         if (moveFocus) fieldsets[currentQuestion].querySelector('legend')?.focus({ preventScroll: true });
       }
 
@@ -713,12 +753,11 @@
         setMessage('Wait for your answer feedback before submitting.');
         return;
       }
-      const firstUnanswered = fieldsets.findIndex((fieldset) =>
-        !fieldset.querySelector('input[type="radio"]:checked'));
+      const firstUnanswered = fieldsets.findIndex((fieldset) => !completedAnswers.has(fieldset));
       if (firstUnanswered >= 0) {
         event.preventDefault();
         showQuestion(firstUnanswered, true);
-        setMessage(`Choose an answer for question ${firstUnanswered + 1} before submitting.`);
+        setMessage(`Submit your answer for question ${firstUnanswered + 1} before finishing the quiz.`);
       }
     });
 
@@ -732,7 +771,6 @@
           });
         }
       }
-      checkAnswer(event.target);
     });
   }
 
@@ -795,12 +833,6 @@
         speak(missedFeedback);
       });
       coach.querySelector('.quiz-coach-controls').append(missedAnswersButton);
-      window.setTimeout(() => {
-        if (!voiceEnabled || !result.isConnected) return;
-        setReaction('frustrated');
-        setMessage('Reviewing your missed answers in question order.');
-        speak(missedFeedback);
-      }, 500);
     }
   }
 
