@@ -688,13 +688,14 @@
           || fieldset.querySelector('input[type="radio"]:checked')?.value !== request.answer) return;
         const reaction = result.isCorrect ? 'correct' : 'incorrect';
         const responseText = result.isCorrect
-          ? (lastCorrectReaction = randomReaction(correctReactions, lastCorrectReaction))
-          : (lastIncorrectReaction = randomReaction(incorrectReactions, lastIncorrectReaction));
+          ? `${lastCorrectReaction = randomReaction(correctReactions, lastCorrectReaction)} ${result.explanation}`
+          : `${lastIncorrectReaction = randomReaction(incorrectReactions, lastIncorrectReaction)} The correct answer is ${result.correctAnswer}. ${result.explanation}`;
         fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => { choice.disabled = true; });
         answerSubmit.hidden = true;
         setReaction(result.isCorrect ? 'cheering' : 'frustrated');
         completedAnswers.add(fieldset);
         refreshQuestionControls();
+        setMessage(responseText);
         void speak(responseText).catch((error) => console.error('Mascot speech failed:', error));
       } catch (error) {
         if (error.name === 'AbortError' || pendingChecks.get(fieldset) !== request) return;
