@@ -48,7 +48,7 @@ $env:RHUBARB_PATH = "C:\tools\rhubarb\rhubarb.exe"
 npm.cmd start
 ```
 
-For Render, deploy the included `Dockerfile` so the service installs Python, eSpeak NG, Kokoro, and the Linux Rhubarb binary together. Render's Docker runtime uses the repository Dockerfile; keep `KOKORO_ENABLED=1`, `KOKORO_PYTHON=/opt/kokoro/bin/python`, and `RHUBARB_PATH=/usr/local/bin/rhubarb` set on the service if overriding the image defaults. Kokoro downloads model weights when speech is first requested, so the first response can take longer than later responses.
+For Render, deploy the included `Dockerfile` so the service installs Python, eSpeak NG, Kokoro, and the Linux Rhubarb binary together. Render's Docker runtime uses the repository Dockerfile; keep `KOKORO_ENABLED=1`, `KOKORO_PYTHON=/opt/kokoro/bin/python`, and `RHUBARB_PATH=/usr/local/bin/rhubarb` set on the service if overriding the image defaults. Kokoro downloads model weights when speech is first requested, so the first response can take longer than later responses. The worker checks for at least 1536 MiB of container memory before loading Kokoro; below that it returns an error for the browser or device speech fallback instead of risking a service restart.
 
 Kokoro is loaded when speech is first requested and then stays warm in a worker process. When Kokoro is disabled, the existing server-side ElevenLabs provider can still be used by setting `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID`; if neither provider is configured, the quiz coach falls back to browser speech when available. Wrong-answer reactions use short, playful phrases followed by the explanation, and the coach reads missed answers in question order.
 

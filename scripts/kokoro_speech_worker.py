@@ -60,10 +60,42 @@ def synthesize(pipeline, numpy, soundfile, text, rhubarb_path):
         }
 
 
+def container_memory_limit_bytes():
+    for memory_limit_file in (
+        Path("/sys/fs/cgroup/memory.max"),
+        Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
+    ):
+        try:
+            value = memory_limit_file.read_text(encoding="ascii").strip()
+            if value.isdigit():
+                limit = int(value)
+                if 0 < limit < 2**60:
+                    return limit
+        except (OSError, ValueError):
+            continue
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--rhubarb", required=True)
     arguments = parser.parse_args()
+
+    try:
+        minimum_memory_mb = max(0, int(os.environ.get("KOKORO_MIN_MEMORY_MB", "1536")))
+    except ValueError:
+        minimum_memory_mb = 1536
+    memory_limit = container_memory_limit_bytes()
+    minimum_memory = minimum_memory_mb * 1024 * 1024
+    if memory_limit is not None and memory_limit < minimum_memory:
+        message = (
+            f"Kokoro needs at least {minimum_memory_mb} MiB of container memory; "
+            f"this service has {memory_limit // (1024 * 1024)} MiB. "
+            "Using browser or device speech fallback instead."
+        )
+        print(json.dumps({"ready": False, "error": message}), flush=True)
+        print(message, file=sys.stderr, flush=True)
+        return 1
 
     try:
         with redirect_stdout(sys.stderr):
@@ -71,7 +103,7 @@ def main():
             import soundfile
             from kokoro import KPipeline
 
-            pipeline = KPipeline(lang_code="a")
+            pipeline = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M")
     except Exception as error:
         print(json.dumps({"ready": False, "error": f"Kokoro failed to initialize ({type(error).__name__})."}), flush=True)
         print(f"Kokoro initialization failed: {type(error).__name__}", file=sys.stderr, flush=True)
