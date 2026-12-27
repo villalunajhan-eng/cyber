@@ -299,7 +299,14 @@
     cancelSpeech();
     const run = speechRun;
     const utterance = new window.SpeechSynthesisUtterance(text);
-    utterance.lang = document.documentElement.lang === 'tl-PH' ? 'fil-PH' : 'en-US';
+    const isTagalog = document.documentElement.lang === 'tl-PH';
+    const voices = window.speechSynthesis.getVoices();
+    const filipinoVoice = isTagalog
+      ? voices.find((voice) => /^(fil|tl)(-|$)/i.test(voice.lang))
+      : undefined;
+    utterance.lang = isTagalog ? (filipinoVoice?.lang || 'en-US') : 'en-US';
+    if (filipinoVoice) utterance.voice = filipinoVoice;
+    else if (isTagalog) browserFallbackNotice = 'Filipino voice unavailable; using the device voice.';
     utterance.rate = 0.96;
     utterance.pitch = 1.05;
     hasWordBoundary = false;
@@ -446,8 +453,14 @@
       } catch (error) {
         spokenText = text;
         setMessage(text);
-        status.textContent = 'Tagalog translation is unavailable; trying the English voice.';
+        status.textContent = 'Tagalog translation is unavailable; using the English dialogue.';
       }
+      if (supported) {
+        speakWithBrowser(spokenText);
+        return;
+      }
+      status.textContent = 'Device speech is unavailable for this dialogue.';
+      return;
     }
     const controller = new AbortController();
     speechRequestController = controller;
