@@ -439,12 +439,12 @@
     });
   }
 
-  async function speak(text) {
+  async function speak(text, alreadyTranslated = false) {
     if (!voiceEnabled || !text) return;
     cancelSpeech();
     const run = speechRun;
     let spokenText = text;
-    if (window.CyberWiseI18n?.language === 'tl') {
+    if (window.CyberWiseI18n?.language === 'tl' && !alreadyTranslated) {
       try {
         spokenText = await window.CyberWiseI18n.translate(text);
         if (run !== speechRun) return;
@@ -687,16 +687,27 @@
         if (pendingChecks.get(fieldset) !== request
           || fieldset.querySelector('input[type="radio"]:checked')?.value !== request.answer) return;
         const reaction = result.isCorrect ? 'correct' : 'incorrect';
-        const responseText = result.isCorrect
-          ? `${lastCorrectReaction = randomReaction(correctReactions, lastCorrectReaction)} ${result.explanation}`
-          : `${lastIncorrectReaction = randomReaction(incorrectReactions, lastIncorrectReaction)} The correct answer is ${result.correctAnswer}. ${result.explanation}`;
+        const alreadyTranslated = window.CyberWiseI18n?.language === 'tl'
+          && typeof result.explanation_tl === 'string'
+          && Boolean(result.explanation_tl.trim());
+        const correctLetter = /^([A-D])\./.exec(result.correctAnswer || '')?.[1];
+        const correctChoice = correctLetter
+          ? fieldset.querySelector(`.choice input[value="${correctLetter}"]`)?.parentElement?.textContent.trim() || result.correctAnswer
+          : result.correctAnswer;
+        const responseText = alreadyTranslated
+          ? result.isCorrect
+            ? `Tama! ${result.explanation_tl}`
+            : `Hindi tama. Ang tamang sagot ay ${correctChoice}. ${result.explanation_tl}`
+          : result.isCorrect
+            ? `${lastCorrectReaction = randomReaction(correctReactions, lastCorrectReaction)} ${result.explanation}`
+            : `${lastIncorrectReaction = randomReaction(incorrectReactions, lastIncorrectReaction)} The correct answer is ${result.correctAnswer}. ${result.explanation}`;
         fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => { choice.disabled = true; });
         answerSubmit.hidden = true;
         setReaction(result.isCorrect ? 'cheering' : 'frustrated');
         completedAnswers.add(fieldset);
         refreshQuestionControls();
-        setMessage(responseText);
-        void speak(responseText).catch((error) => console.error('Mascot speech failed:', error));
+        setMessage(responseText, alreadyTranslated);
+        void speak(responseText, alreadyTranslated).catch((error) => console.error('Mascot speech failed:', error));
       } catch (error) {
         if (error.name === 'AbortError' || pendingChecks.get(fieldset) !== request) return;
         answerSubmit.disabled = false;

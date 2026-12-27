@@ -238,7 +238,9 @@ test('native API shares learner data with the website and protects quiz answers'
     })
   });
   assert.equal(answerCheck.status, 200);
-  assert.equal((await answerCheck.json()).isCorrect, true);
+  const answerFeedback = await answerCheck.json();
+  assert.equal(answerFeedback.isCorrect, true);
+  assert.equal(answerFeedback.explanation_tl, COURSE_LEVELS[0].questions[0].explanation_tl);
 
   const answers = Object.fromEntries(quiz.questions.map((question, index) => [
     String(question.id),
