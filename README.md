@@ -43,6 +43,8 @@ The APK is written to `android\app\build\outputs\apk\debug\app-debug.apk`.
 
 The quiz mascot uses the Rive animation in `public/untitled.riv`. To generate speech on the server with [Kokoro](https://github.com/hexgrad/kokoro) and align mouth shapes with [Rhubarb Lip Sync](https://github.com/DanielSWolf/rhubarb-lip-sync), install Python 3, Kokoro's dependencies, eSpeak NG, and the Rhubarb command-line binary.
 
+Tagalog quiz speech can also use Meta's `facebook/mms-tts-fil` Filipino MMS-TTS model. Set `MMS_ENABLED=1` and `MMS_PYTHON` to a Python environment with `requirements-mms.txt` installed. The Docker deployment installs MMS-TTS automatically and uses it before Kokoro. MMS-TTS generates Filipino speech from the Tagalog text produced by the local translation pipeline; it is not a text translator.
+
 On Windows, install eSpeak NG and Rhubarb for Windows, then run:
 
 ```powershell

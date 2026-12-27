@@ -4,6 +4,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     KOKORO_ENABLED=1 \
     KOKORO_PYTHON=/opt/kokoro/bin/python \
+    MMS_ENABLED=1 \
+    MMS_PYTHON=/opt/mms/bin/python \
     ARGOS_PYTHON=/opt/argos/bin/python \
     ARGOS_PACKAGES_DIR=/opt/argos/packages \
     ARGOS_MODEL_PROVIDER=OPENNMT \
@@ -31,6 +33,13 @@ RUN python3 -m venv /opt/kokoro \
     && /opt/kokoro/bin/pip install --no-cache-dir \
         --index-url https://download.pytorch.org/whl/cpu torch \
     && /opt/kokoro/bin/pip install --no-cache-dir -r requirements-kokoro.txt
+
+COPY requirements-mms.txt ./requirements-mms.txt
+RUN python3 -m venv /opt/mms \
+    && /opt/mms/bin/pip install --no-cache-dir --upgrade pip \
+    && /opt/mms/bin/pip install --no-cache-dir \
+        --index-url https://download.pytorch.org/whl/cpu torch \
+    && /opt/mms/bin/pip install --no-cache-dir -r requirements-mms.txt
 
 RUN python3 -m venv /opt/argos \
     && /opt/argos/bin/pip install --no-cache-dir --upgrade pip \

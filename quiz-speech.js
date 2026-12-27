@@ -4,12 +4,14 @@ import { join } from 'node:path';
 const WORKER_TIMEOUT_MS = 120_000;
 const MAX_PENDING_REQUESTS = 8;
 
-export class KokoroSpeechWorker {
+class PythonSpeechWorker {
   constructor({
-    pythonExecutable = process.env.KOKORO_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'),
-    workerScriptPath = join(process.cwd(), 'scripts', 'kokoro_speech_worker.py'),
-    rhubarbPath = process.env.RHUBARB_PATH || 'rhubarb',
-  } = {}) {
+    name,
+    pythonExecutable,
+    workerScriptPath,
+    rhubarbPath,
+  }) {
+    this.name = name;
     this.pythonExecutable = pythonExecutable;
     this.workerScriptPath = workerScriptPath;
     this.rhubarbPath = rhubarbPath;
@@ -19,16 +21,15 @@ export class KokoroSpeechWorker {
   async generate(text) {
     const session = this.session || this.start();
     await session.ready;
-
     if (session.pending.size >= MAX_PENDING_REQUESTS) {
-      throw new Error('Kokoro speech queue is full.');
+      throw new Error(`${this.name} speech queue is full.`);
     }
 
     const id = String(session.nextId++);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         session.pending.delete(id);
-        reject(new Error('Kokoro speech generation timed out.'));
+        reject(new Error(`${this.name} speech generation timed out.`));
       }, WORKER_TIMEOUT_MS);
       session.pending.set(id, { resolve, reject, timer });
       session.child.stdin.write(`${JSON.stringify({ id, text })}\n`, (error) => {
@@ -45,8 +46,7 @@ export class KokoroSpeechWorker {
   stop() {
     const session = this.session;
     this.session = null;
-    if (!session) return Promise.resolve();
-    if (session.child.exitCode !== null) return Promise.resolve();
+    if (!session || session.child.exitCode !== null) return Promise.resolve();
     return new Promise((resolve) => {
       session.child.once('exit', resolve);
       session.child.kill();
@@ -62,18 +62,13 @@ export class KokoroSpeechWorker {
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
-    const session = {
-      child,
-      nextId: 1,
-      pending: new Map(),
-      buffer: '',
-    };
+    const session = { child, nextId: 1, pending: new Map(), buffer: '' };
     session.ready = new Promise((resolve, reject) => {
       session.resolveReady = resolve;
       session.rejectReady = reject;
     });
     session.startupTimer = setTimeout(() => {
-      this.fail(session, new Error('Kokoro worker startup timed out.'));
+      this.fail(session, new Error(`${this.name} worker startup timed out.`));
     }, WORKER_TIMEOUT_MS);
     this.session = session;
     child.stdout.setEncoding('utf8');
@@ -87,13 +82,11 @@ export class KokoroSpeechWorker {
         this.handleMessage(session, line);
       }
     });
-    child.stderr.on('data', (chunk) => {
-      process.stderr.write(`[Kokoro worker] ${chunk}`);
-    });
+    child.stderr.on('data', (chunk) => process.stderr.write(`[${this.name} worker] ${chunk}`));
     child.stdin.on('error', (error) => this.fail(session, error));
     child.on('error', (error) => this.fail(session, error));
     child.on('exit', (code, signal) => {
-      this.fail(session, new Error(`Kokoro worker exited (${signal || code}).`));
+      this.fail(session, new Error(`${this.name} worker exited (${signal || code}).`));
     });
     return session;
   }
@@ -103,16 +96,10 @@ export class KokoroSpeechWorker {
     let message;
     try {
       message = JSON.parse(line);
-    } catch (error) {
-      process.stderr.write(`[Kokoro worker] ignored non-protocol stdout: ${line.slice(0, 500)}\n`);
+    } catch {
+      process.stderr.write(`[${this.name} worker] ignored non-protocol stdout: ${line.slice(0, 500)}\n`);
       return;
     }
-
-    if (!message || typeof message !== 'object' || Array.isArray(message)) {
-      process.stderr.write('[Kokoro worker] ignored a non-object protocol message.\n');
-      return;
-    }
-
     if (message.ready === true) {
       clearTimeout(session.startupTimer);
       session.resolveReady();
@@ -120,10 +107,9 @@ export class KokoroSpeechWorker {
       return;
     }
     if (message.ready === false) {
-      this.fail(session, new Error(message.error || 'Kokoro worker failed to initialize.'));
+      this.fail(session, new Error(message.error || `${this.name} worker failed to initialize.`));
       return;
     }
-
     const request = session.pending.get(String(message.id));
     if (!request) return;
     clearTimeout(request.timer);
@@ -134,18 +120,36 @@ export class KokoroSpeechWorker {
 
   fail(session, error) {
     clearTimeout(session.startupTimer);
-    if (session.rejectReady) {
-      session.rejectReady(error);
-      session.rejectReady = null;
-    }
-    for (const [id, request] of session.pending) {
+    session.rejectReady?.(error);
+    session.rejectReady = null;
+    for (const request of session.pending.values()) {
       clearTimeout(request.timer);
       request.reject(error);
-      session.pending.delete(id);
     }
+    session.pending.clear();
     if (this.session === session) {
       this.session = null;
       session.child.kill();
     }
+  }
+}
+
+export class KokoroSpeechWorker extends PythonSpeechWorker {
+  constructor({
+    pythonExecutable = process.env.KOKORO_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'),
+    workerScriptPath = join(process.cwd(), 'scripts', 'kokoro_speech_worker.py'),
+    rhubarbPath = process.env.RHUBARB_PATH || 'rhubarb',
+  } = {}) {
+    super({ name: 'Kokoro', pythonExecutable, workerScriptPath, rhubarbPath });
+  }
+}
+
+export class MmsSpeechWorker extends PythonSpeechWorker {
+  constructor({
+    pythonExecutable = process.env.MMS_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'),
+    workerScriptPath = join(process.cwd(), 'scripts', 'mms_speech_worker.py'),
+    rhubarbPath = process.env.RHUBARB_PATH || 'rhubarb',
+  } = {}) {
+    super({ name: 'MMS-TTS', pythonExecutable, workerScriptPath, rhubarbPath });
   }
 }

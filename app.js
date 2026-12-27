@@ -8,7 +8,7 @@ import { COURSE_LEVELS, COURSE_PASS_PERCENTAGE, COURSE_LEVEL_XP } from './course
 import { NEWS_BRIEFINGS } from './news-briefings.js';
 import { fetchLatestCyberNews } from './news-feed.js';
 import { relatedNewsVideoForTopic } from './news-video.js';
-import { KokoroSpeechWorker } from './quiz-speech.js';
+import { KokoroSpeechWorker, MmsSpeechWorker } from './quiz-speech.js';
 import './public/website-views.js';
 
 // Load local development settings without requiring an extra dependency.
@@ -67,7 +67,9 @@ const run = (sql, ...args) => db.prepare(sql).run(...args);
 const XP_PER_CORRECT_ANSWER=10,XP_PER_LEVEL=COURSE_LEVEL_XP;
 const speechRequestTimes=new Map();
 const kokoroSpeechWorker=new KokoroSpeechWorker();
+const mmsSpeechWorker=new MmsSpeechWorker();
 process.once('exit',()=>kokoroSpeechWorker.stop());
+process.once('exit',()=>mmsSpeechWorker.stop());
 const newsFeedState={updatedAt:null,sources:[]};
 function seedCourseLevels(){db.exec('BEGIN');try{for(const stage of COURSE_LEVELS){let quiz=one('SELECT id FROM quizzes WHERE course_level=?',stage.level);if(!quiz){run('INSERT INTO quizzes(title,description,status,course_level) VALUES(?,?,?,?)',`Level ${stage.level}: ${stage.title}`,stage.description,'published',stage.level);quiz=one('SELECT id FROM quizzes WHERE course_level=?',stage.level);}if(!one('SELECT id FROM questions WHERE quiz_id=? LIMIT 1',quiz.id))for(const item of stage.questions)run('INSERT INTO questions(quiz_id,question,a,b,c,d,correct,explanation,category) VALUES(?,?,?,?,?,?,?,?,?)',quiz.id,item.question,item.a,item.b,item.c,item.d,item.correct,item.explanation,item.category);q('SELECT id FROM questions WHERE quiz_id=? ORDER BY id LIMIT ?',quiz.id,stage.questions.length).forEach((question,index)=>run('UPDATE questions SET api_key=? WHERE id=?',`course-${stage.level}-${index+1}`,question.id));}db.exec('COMMIT');}catch(error){db.exec('ROLLBACK');throw error;}}
 seedCourseLevels();
@@ -140,6 +142,15 @@ async function makeQuizSpeechClip(userId,rawText){
  const now=Date.now(),recent=(speechRequestTimes.get(userId)||[]).filter(time=>now-time<60000);
  if(recent.length>=30)throw new ApiError(429,'Speech is temporarily rate-limited. Please wait a minute and try again.');
  recent.push(now);speechRequestTimes.set(userId,recent);
+ if(process.env.MMS_ENABLED==='1'){
+  try{
+   const clip=await mmsSpeechWorker.generate(text);
+   if(typeof clip.audio_base64!=='string'||!Array.isArray(clip.mouth_cues))throw new Error('MMS or Rhubarb returned incomplete speech data.');
+   return clip;
+  }catch(error){
+   console.error('Meta MMS-TTS Filipino and Rhubarb speech generation failed:',error);
+  }
+ }
  if(process.env.KOKORO_ENABLED==='1'){
   try{
    const clip=await kokoroSpeechWorker.generate(text);
