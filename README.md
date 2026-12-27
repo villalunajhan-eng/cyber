@@ -43,7 +43,9 @@ The APK is written to `android\app\build\outputs\apk\debug\app-debug.apk`.
 
 The quiz mascot uses the Rive animation in `public/untitled.riv`. To generate speech on the server with [Kokoro](https://github.com/hexgrad/kokoro) and align mouth shapes with [Rhubarb Lip Sync](https://github.com/DanielSWolf/rhubarb-lip-sync), install Python 3, Kokoro's dependencies, eSpeak NG, and the Rhubarb command-line binary.
 
-Tagalog quiz speech can also use Meta's `facebook/mms-tts-fil` Filipino MMS-TTS model. Set `MMS_ENABLED=1` and `MMS_PYTHON` to a Python environment with `requirements-mms.txt` installed. The Docker deployment installs MMS-TTS automatically and uses it before Kokoro. MMS-TTS generates Filipino speech from Tagalog text; it is not a text translator. On low-memory instances, the local speech models stay unloaded and the quiz uses browser or device speech.
+Quiz speech uses Kokoro for English and Meta's `facebook/mms-tts-fil` Filipino MMS-TTS model for Tagalog. Set `MMS_ENABLED=1` and `MMS_PYTHON` to a Python environment with `requirements-mms.txt` installed. The Docker deployment installs both models. MMS-TTS generates Filipino speech from Tagalog text; it is not a text translator. On low-memory instances, the local speech models stay unloaded and the quiz falls back to browser or device speech.
+
+To host Tagalog speech on a separate Render service, deploy the same app to both services. On the speech service, set `TAGALOG_TTS_SERVICE_ENABLED=1` and a strong `TAGALOG_TTS_SERVICE_TOKEN` (at least 32 characters); leave `TAGALOG_TTS_SERVICE_URL` empty so it generates audio locally. On the main website, set `TAGALOG_TTS_SERVICE_URL` to the speech service URL and set the same token. The main server sends Tagalog speech requests to the speech service over HTTPS; the token is not sent to browsers. Keep `MMS_ENABLED=1` on the speech service.
 
 On Windows, install eSpeak NG and Rhubarb for Windows, then run:
 

@@ -9,6 +9,7 @@ import { NEWS_BRIEFINGS } from './news-briefings.js';
 import { fetchLatestCyberNews } from './news-feed.js';
 import { relatedNewsVideoForTopic } from './news-video.js';
 import { KokoroSpeechWorker, MmsSpeechWorker } from './quiz-speech.js';
+import { isValidTtsServiceAuthorization, requestTagalogTtsClip } from './tagalog-tts-service.js';
 import './public/website-views.js';
 
 // Load local development settings without requiring an extra dependency.
@@ -164,19 +165,28 @@ function activity(uid,type,description){run('INSERT INTO activity(user_id,type,d
 function guard(req,res,role){const u=currentUser(req);if(!u){redirect(res,'/login');return null}if(role&&u.role!==role){redirect(res,u.role==='admin'?'/admin':'/dashboard');return null}return u;}
 function sendJson(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY'});res.end(JSON.stringify(data))}
 class ApiError extends Error{constructor(status,message){super(message);this.status=status;}}
-async function makeQuizSpeechClip(userId,rawText){
+async function makeQuizSpeechClip(userId,rawText,language){
  const text=typeof rawText==='string'?rawText.trim():'';
  if(!text||text.length>3000)throw new ApiError(400,'Speech text must be between 1 and 3000 characters.');
  const now=Date.now(),recent=(speechRequestTimes.get(userId)||[]).filter(time=>now-time<60000);
  if(recent.length>=30)throw new ApiError(429,'Speech is temporarily rate-limited. Please wait a minute and try again.');
  recent.push(now);speechRequestTimes.set(userId,recent);
- if(process.env.MMS_ENABLED==='1'){
+ if(language==='tl'){
+  const serviceUrl=process.env.TAGALOG_TTS_SERVICE_URL?.trim();
+  if(serviceUrl){
+   const serviceToken=process.env.TAGALOG_TTS_SERVICE_TOKEN;
+   if(!serviceToken)throw new ApiError(503,'The Filipino speech service is not configured.');
+   try{return await requestTagalogTtsClip(serviceUrl,serviceToken,text);}
+   catch(error){console.error('Remote Filipino speech generation failed:',error);throw new ApiError(502,'Filipino speech could not be generated. Use device speech or try again.');}
+  }
+  if(process.env.MMS_ENABLED!=='1')throw new ApiError(503,'Filipino speech is not configured. Use device speech or try again later.');
   try{
    const clip=await mmsSpeechWorker.generate(text);
    if(typeof clip.audio_base64!=='string'||!Array.isArray(clip.mouth_cues))throw new Error('MMS or Rhubarb returned incomplete speech data.');
    return clip;
   }catch(error){
    console.error('Meta MMS-TTS Filipino and Rhubarb speech generation failed:',error);
+   throw new ApiError(502,'Filipino speech could not be generated. Use device speech or try again.');
   }
  }
  if(process.env.KOKORO_ENABLED==='1'){
@@ -238,6 +248,24 @@ function recordApiQuizResult(user,quiz,questions,answers,clientAttemptId=null){
 async function handleApiRequest(req,res,url){
  const {pathname:path}=url,method=req.method;
  let data={};if(['POST','PUT','PATCH'].includes(method))data=await apiJsonBody(req);
+ if(path==='/api/v1/internal/tts/tagalog'&&method==='POST'){
+  if(process.env.TAGALOG_TTS_SERVICE_ENABLED!=='1')throw new ApiError(404,'API route not found.');
+  const serviceToken=process.env.TAGALOG_TTS_SERVICE_TOKEN;
+  if(!serviceToken||serviceToken.length<32)throw new ApiError(503,'The Filipino speech service is not configured.');
+  if(!isValidTtsServiceAuthorization(req.headers.authorization,serviceToken))throw new ApiError(401,'Invalid service authorization.');
+  const text=typeof data.text==='string'?data.text.trim():'';
+  if(!text||text.length>3000)throw new ApiError(400,'Speech text must be between 1 and 3000 characters.');
+  const now=Date.now(),recent=(speechRequestTimes.get('tagalog-tts-service')||[]).filter(time=>now-time<60000);
+  if(recent.length>=120)throw new ApiError(429,'Filipino speech service is temporarily rate-limited.');
+  recent.push(now);speechRequestTimes.set('tagalog-tts-service',recent);
+  if(process.env.MMS_ENABLED!=='1')throw new ApiError(503,'Filipino speech is not configured.');
+  try{
+   const clip=await mmsSpeechWorker.generate(text);
+   if(typeof clip.audio_base64!=='string'||!Array.isArray(clip.mouth_cues))throw new Error('MMS or Rhubarb returned incomplete speech data.');
+   sendJson(res,200,clip);
+  }catch(error){console.error('Remote MMS-TTS Filipino speech generation failed:',error);throw new ApiError(502,'Filipino speech could not be generated.');}
+  return;
+ }
  if(path==='/api/v1/auth/register'&&method==='POST'){
   const fullName=typeof data.full_name==='string'?data.full_name.trim():'',email=typeof data.email==='string'?data.email.trim().toLowerCase():'',username=typeof data.username==='string'?data.username.trim():'',password=typeof data.password==='string'?data.password:'',confirm=typeof data.confirm==='string'?data.confirm:'';
   if(fullName.length<2||fullName.length>80||!/^\S+@\S+\.\S+$/.test(email)||!/^[A-Za-z0-9_.-]{3,24}$/.test(username)||password.length<10||password!==confirm)throw new ApiError(400,'Enter a valid name, email, and username, and use matching passwords of at least 10 characters.');
@@ -290,7 +318,7 @@ const created=await createAccount({full_name:fullName,email,username,password_ha
   sendJson(res,200,{isCorrect:answer===question.correct,correctAnswer:`${question.correct}. ${question[question.correct.toLowerCase()]}`,explanation:question.explanation||'Review the question and look for the evidence that supports the best answer.',explanation_tl:question.explanation_tl||''});return;
  }
  if(path==='/api/v1/quiz/speech'&&method==='POST'){
-  sendJson(res,200,await makeQuizSpeechClip(user.id,data.text));
+  sendJson(res,200,await makeQuizSpeechClip(user.id,data.text,user.language));
   return;
  }
  match=path.match(/^\/api\/v1\/quizzes\/(\d+)\/submit$/);if(match&&method==='POST'){
@@ -551,7 +579,7 @@ if(path==='/quiz'&&req.method==='GET'){const user=currentUser(req);if(!user){sen
 m=path.match(/^\/quiz\/(\d+)$/);if(m&&req.method==='GET'){const u=guard(req,res,'user');if(u){const quiz=one("SELECT * FROM quizzes WHERE id=? AND status='published'",+m[1]);if(quiz?.course_level&&quiz.course_level>courseProgress(u.id).unlockedLevel){send(res,403,layout(req,'Level locked',`<section class="section"><p class="eyebrow">COURSE PATH</p><h1>Clear the previous level first.</h1><p>Levels unlock in order. Score at least ${COURSE_PASS_PERCENTAGE}% on the current level to continue.</p><a class="button" href="/quiz">Back to the course path</a></section>`));return;}const rows=quiz?q('SELECT id,question,a,b,c,d FROM questions WHERE quiz_id=? ORDER BY id',quiz.id):[],available=Boolean(quiz&&rows.length),body=available?globalThis.CyberWiseViews.quizPage({quiz,questions:rows.map(row=>({id:row.id,question:row.question,choices:{A:row.a,B:row.b,C:row.c,D:row.d}})),passPercentage:COURSE_PASS_PERCENTAGE,csrf:tokenFor(req)}):'<section class="section"><h1>Quiz unavailable</h1></section>';send(res,available?200:404,layout(req,'Take quiz',body));}return;}
 m=path.match(/^\/quiz\/(\d+)\/submit$/);if(m&&req.method==='POST'){const u=guard(req,res,'user');if(u){const id=+m[1],z=one("SELECT * FROM quizzes WHERE id=? AND status='published'",id),questions=z?q('SELECT id,question,a,b,c,d,correct,explanation,explanation_tl FROM questions WHERE quiz_id=? ORDER BY id',id):[];if(!questions.length){send(res,404,layout(req,'Quiz unavailable','<h1>Quiz unavailable</h1>'));return;}if(z.course_level&&z.course_level>courseProgress(u.id).unlockedLevel){send(res,403,layout(req,'Level locked',`<section class="section"><h1>Clear the previous level first.</h1><a class="button" href="/quiz">Back to the course path</a></section>`));return;}const correct=questions.filter(x=>data[`q_${x.id}`]===x.correct).length,pct=Math.round(correct/questions.length*100),previousLevel=learnerProgress(u.id).level;let xpEarned=z.course_level?0:correct*XP_PER_CORRECT_ANSWER,newlyCompleted=false;db.exec('BEGIN');try{run('INSERT INTO results(user_id,quiz_id,total,correct,percentage) VALUES(?,?,?,?,?)',u.id,id,questions.length,correct,pct);if(z.course_level&&pct>=COURSE_PASS_PERCENTAGE){newlyCompleted=run('INSERT OR IGNORE INTO user_course_levels(user_id,course_level,xp_awarded) VALUES(?,?,?)',u.id,z.course_level,COURSE_LEVEL_XP).changes>0;xpEarned=newlyCompleted?COURSE_LEVEL_XP:0;}db.exec('COMMIT');}catch(error){db.exec('ROLLBACK');throw error;}activity(u.id,'quiz',`Completed ${z.title}: ${correct}/${questions.length}`);const currentProgress=learnerProgress(u.id),avatarUnlocks=PROFILE_AVATARS.filter(([, ,requiredLevel])=>requiredLevel>previousLevel&&requiredLevel<=currentProgress.level),avatarMessage=avatarUnlocks.length?`<p class="avatar-unlock-message">Avatar unlocked: ${avatarUnlocks.map(([,label])=>esc(label)).join(', ')}.</p>`:'',course=courseProgress(u.id),courseMessage=z.course_level?(pct>=COURSE_PASS_PERCENTAGE?newlyCompleted?`Level cleared! You earned ${COURSE_LEVEL_XP} XP.${course.unlockedLevel<=COURSE_LEVELS.length?` Level ${course.unlockedLevel} is now open.`:' You cleared the full course.'}`:'You cleared this level earlier, so no extra level XP was awarded.':`You need at least ${COURSE_PASS_PERCENTAGE}% to clear this level and unlock the next one.`):`You earned ${xpEarned} XP for correct answers.`,courseNotice=`<section class="course-result-notice ${z.course_level&&pct<COURSE_PASS_PERCENTAGE?'needs-retry':'is-cleared'}"><b>${z.course_level?(pct>=COURSE_PASS_PERCENTAGE?'LEVEL CLEARED':'LEVEL NOT CLEARED'):`+${xpEarned} XP`}</b><p>${esc(courseMessage)}</p>${avatarMessage}</section>`;awardAchievements(u.id);const review=questions.map((x,i)=>{const answer=data[`q_${x.id}`],chosen=answer?`${answer}. ${x[answer.toLowerCase()]}`:'No answer selected',right=`${x.correct}. ${x[x.correct.toLowerCase()]}`,ok=answer===x.correct,explanation=u.language==='tl'&&x.explanation_tl?x.explanation_tl:x.explanation||'Review this signal and take a moment to verify before acting.';return `<article class="answer-review ${ok?'is-correct':'is-incorrect'}"><div class="review-label">${ok?'✓ Correct answer':'! Review this one'} <span>QUESTION ${String(i+1).padStart(2,'0')}</span></div><h3>${esc(x.question)}</h3><p>Your answer: <b>${esc(chosen)}</b></p>${!ok?`<p>Best answer: <b>${esc(right)}</b></p>`:''}<div class="why-box"><b>Why it matters</b><p${u.language==='tl'&&x.explanation_tl?' data-no-translate':''}>${esc(explanation)}</p></div></article>`;}).join('');send(res,200,layout(req,'Quiz results',`<section class="result"><p class="eyebrow">QUIZ COMPLETE</p><div class="score-ring">${pct}<small>%</small></div><h1>${pct>=80?'Excellent work!':pct>=50?'Good progress!':'Keep learning!'}</h1><p>${esc(z.title)}</p>${courseNotice}<div class="result-grid"><div><b>${questions.length}</b><span>Total questions</span></div><div><b>${correct}</b><span>Correct</span></div><div><b>${questions.length-correct}</b><span>Incorrect</span></div><div><b>${correct}/${questions.length}</b><span>Final score</span></div></div><a class="button" href="/quiz">Continue learning</a></section><section class="review-section"><div class="panel-heading"><div><p class="eyebrow">LEARN FROM EACH ROUND</p><h2>Answer review</h2></div><span class="path-meta">${questions.length} questions</span></div>${review}</section>`));}return;}
 m=path.match(/^\/quiz\/(\d+)\/answer-check$/);if(m&&req.method==='POST'){const u=currentUser(req),quizId=+m[1],questionId=Number(data.question_id),answer=data.answer;if(!u||u.role!=='user'){sendJson(res,401,{error:'Sign in again to check your answer.'});return;}if(!Number.isSafeInteger(questionId)||!['A','B','C','D'].includes(answer)){sendJson(res,400,{error:'Choose a valid answer before continuing.'});return;}const quiz=one("SELECT course_level FROM quizzes WHERE id=? AND status='published'",quizId),x=one('SELECT q.a,q.b,q.c,q.d,q.correct,q.explanation,q.explanation_tl FROM questions q WHERE q.id=? AND q.quiz_id=?',questionId,quizId);if(!quiz||!x){sendJson(res,404,{error:'That quiz question is no longer available.'});return;}if(quiz.course_level&&quiz.course_level>courseProgress(u.id).unlockedLevel){sendJson(res,403,{error:'Complete the previous course level first.'});return;}sendJson(res,200,{isCorrect:answer===x.correct,correctAnswer:`${x.correct}. ${x[x.correct.toLowerCase()]}`,explanation:x.explanation||'Review the question and look for the evidence that supports the best answer.',explanation_tl:x.explanation_tl||''});return;}
-if(path==='/quiz/speech'&&req.method==='POST'){const u=currentUser(req);if(!u||u.role!=='user'){sendJson(res,401,{error:'Sign in again to use quiz speech.'});return;}try{sendJson(res,200,await makeQuizSpeechClip(u.id,data.text));}catch(error){if(error instanceof ApiError){sendJson(res,error.status,{error:error.message});return;}throw error;}return;}
+if(path==='/quiz/speech'&&req.method==='POST'){const u=currentUser(req);if(!u||u.role!=='user'){sendJson(res,401,{error:'Sign in again to use quiz speech.'});return;}try{sendJson(res,200,await makeQuizSpeechClip(u.id,data.text,u.language));}catch(error){if(error instanceof ApiError){sendJson(res,error.status,{error:error.message});return;}throw error;}return;}
 if(req.method==='GET'&&path!='/favicon.ico'){send(res,404,layout(req,'Not found','<section class="section"><p class="eyebrow">404</p><h1>We could not find that page.</h1><a href="/">Return home</a></section>'));return;}
 send(res,405,layout(req,'Not allowed','<h1>Method not allowed</h1>'));
 }catch(e){console.error(e);if(!res.headersSent)send(res,400,layout(req,'Request error',`<section class="section"><h1>We could not save that change.</h1><p>${esc(e.message)}</p><a href="/">Return home</a></section>`));else res.end();}});
