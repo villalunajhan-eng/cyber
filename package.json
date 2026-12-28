@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node app.js",
     "test": "node --test",
+    "generate:tagalog-voiceovers": "node scripts/generate-tagalog-voiceovers.js",
     "build:mobile-course": "node scripts/export-mobile-course.js"
   },
   "engines": {

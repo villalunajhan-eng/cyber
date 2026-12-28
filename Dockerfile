@@ -26,14 +26,14 @@ COPY requirements-kokoro.txt ./requirements-kokoro.txt
 RUN python3 -m venv /opt/kokoro \
     && /opt/kokoro/bin/pip install --no-cache-dir --upgrade pip \
     && /opt/kokoro/bin/pip install --no-cache-dir \
-        --index-url https://download.pytorch.org/whl/cpu torch \
+        --index-url https://download.pytorch.org/whl/cpu torch==2.15.0+cpu \
     && /opt/kokoro/bin/pip install --no-cache-dir -r requirements-kokoro.txt
 
 COPY requirements-mms.txt ./requirements-mms.txt
 RUN python3 -m venv /opt/mms \
     && /opt/mms/bin/pip install --no-cache-dir --upgrade pip \
     && /opt/mms/bin/pip install --no-cache-dir \
-        --index-url https://download.pytorch.org/whl/cpu torch \
+        --index-url https://download.pytorch.org/whl/cpu torch==2.15.0+cpu \
     && /opt/mms/bin/pip install --no-cache-dir -r requirements-mms.txt
 
 RUN curl --fail --location --retry 3 \

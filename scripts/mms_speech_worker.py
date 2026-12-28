@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 
-MODEL_ID = os.environ.get("MMS_MODEL_ID", "facebook/mms-tts-fil")
+MODEL_ID = os.environ.get("MMS_MODEL_ID", "facebook/mms-tts-tgl")
 
 
 def synthesize(model, tokenizer, numpy, torch, soundfile, text, rhubarb_path):

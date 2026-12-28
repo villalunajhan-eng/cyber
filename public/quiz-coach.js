@@ -361,14 +361,15 @@
     return audioContext;
   }
 
-  async function requestVoiceClip(text, controller) {
+  async function requestVoiceClip(text, controller, voiceoverKey) {
+    const payload = { text, ...(voiceoverKey ? { voiceover_key: voiceoverKey } : {}) };
     if (window.CyberWiseApp?.request) {
-      return window.CyberWiseApp.request('POST', '/api/v1/quiz/speech', { text });
+      return window.CyberWiseApp.request('POST', '/api/v1/quiz/speech', payload);
     }
     const response = await fetch('/quiz/speech', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ csrf: csrfToken, text }),
+      body: new URLSearchParams({ csrf: csrfToken, ...payload }),
       signal: controller.signal,
     });
     const clip = await response.json();
@@ -439,7 +440,7 @@
     });
   }
 
-  async function speak(text, alreadyTranslated = false) {
+  async function speak(text, alreadyTranslated = false, voiceoverKey = '') {
     if (!voiceEnabled || !text) return;
     cancelSpeech();
     const run = speechRun;
@@ -478,13 +479,13 @@
       (error) => ({ error }),
     );
     try {
-      let pending = settle(requestVoiceClip(chunks[0], controller));
+      let pending = settle(requestVoiceClip(chunks[0], controller, chunks.length === 1 ? voiceoverKey : ''));
       for (let index = 0; index < chunks.length; index += 1) {
         const outcome = await pending;
         if (outcome.error) throw outcome.error;
         if (run !== speechRun) return;
         const next = index + 1 < chunks.length
-          ? settle(requestVoiceClip(chunks[index + 1], controller))
+          ? settle(requestVoiceClip(chunks[index + 1], controller, ''))
           : null;
         await playTimedClip(outcome.clip, run);
         pending = next;
@@ -707,7 +708,11 @@
         completedAnswers.add(fieldset);
         refreshQuestionControls();
         setMessage(responseText, alreadyTranslated);
-        void speak(responseText, alreadyTranslated).catch((error) => console.error('Mascot speech failed:', error));
+        const voiceoverKey = alreadyTranslated && /^course-\d+-\d+$/.test(result.tagalog_voiceover_key || '')
+          ? `${result.tagalog_voiceover_key}-${result.isCorrect ? 'correct' : 'incorrect'}`
+          : '';
+        void speak(responseText, alreadyTranslated, voiceoverKey)
+          .catch((error) => console.error('Mascot speech failed:', error));
       } catch (error) {
         if (error.name === 'AbortError' || pendingChecks.get(fieldset) !== request) return;
         answerSubmit.disabled = false;
