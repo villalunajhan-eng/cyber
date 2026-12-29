@@ -760,6 +760,7 @@
       };
       function showQuestion(index, moveFocus) {
         currentQuestion = index;
+        setReaction('');
         fieldsets.forEach((fieldset, fieldsetIndex) => {
           fieldset.hidden = fieldsetIndex !== currentQuestion;
           fieldset.querySelector('legend')?.setAttribute('tabindex', '-1');

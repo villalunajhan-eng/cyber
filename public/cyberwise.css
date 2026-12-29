@@ -1356,6 +1356,10 @@ html.quiz-mode-active .quiz-coach-face{width:min(18vw,220px);height:min(12.25vw,
 html.quiz-mode-active .quiz-coach-halo{width:min(16vw,190px);height:min(16vw,190px)}
 html.quiz-mode-active .quiz-coach.has-emotion .quiz-coach-halo{width:min(18vw,220px);height:min(18vw,220px)}
 html.quiz-mode-active .quiz-coach-sound-waves{right:calc(50% - min(9vw,110px));bottom:calc(50% - min(6.125vw,75px))}
+html.quiz-mode-active .quiz-coach-visual{transition:transform .24s cubic-bezier(.2,.8,.2,1)}
+html.quiz-mode-active .quiz-coach-face{transform-origin:center 60%;transition:transform .24s cubic-bezier(.2,.8,.2,1),filter .24s ease}
+html.quiz-mode-active .quiz-coach.has-emotion .quiz-coach-visual{transform:translateY(-5px) scale(1.08)}
+html.quiz-mode-active .quiz-coach.has-emotion .quiz-coach-face{transform:scale(1.16);filter:drop-shadow(0 9px 10px #31542935)}
 html.quiz-mode-active .quiz-coach button.quiz-voice-toggle{flex:none;padding:6px 10px;font-size:clamp(.52rem,.8vw,.7rem);white-space:nowrap;color:#000!important;-webkit-text-fill-color:#000!important}
 html.quiz-mode-active .quiz-screen .quiz-header-actions{flex:none}
 html.quiz-mode-active .quiz-screen .quiz-form{display:flex;flex:1;flex-direction:column;min-height:0;margin-top:0}
@@ -1365,6 +1369,7 @@ html.quiz-mode-active .quiz-screen .quiz-form legend,html.quiz-mode-active .quiz
 html.quiz-mode-active .quiz-screen .quiz-question-listen{align-self:flex-start}
 html.quiz-mode-active .quiz-screen .quiz-form .choice{flex:1;min-height:34px;align-items:center}
 html.quiz-mode-active .quiz-screen .quiz-question-nav{flex:none;margin-top:8px}
+@media(prefers-reduced-motion:reduce){html.quiz-mode-active .quiz-coach-visual,html.quiz-mode-active .quiz-coach-face{transition:none!important}}
 .news-video{position:relative;margin:18px 0 8px;aspect-ratio:16/9;background:#10231e;border-radius:14px;overflow:hidden}
 .news-video iframe,.news-video-file{width:100%;height:100%;border:0;background:#10231e}
 .news-video iframe{position:absolute;inset:0}
