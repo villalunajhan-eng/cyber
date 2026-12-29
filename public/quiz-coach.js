@@ -549,9 +549,7 @@
     } catch (error) {
       if (error.name === 'AbortError' || run !== speechRun) return;
       if (voiceoverKey) {
-        const notice = isTagalogLocale()
-          ? 'Hindi available ang naka-save na Tagalog voiceover. Suriin ang koneksyon at subukang muli.'
-          : 'Saved Tagalog voiceover unavailable. Check your connection and try again.';
+        const notice = 'Saved Tagalog voiceover unavailable. Check your connection and try again.';
         status.textContent = notice;
         if (answerFeedbackAudioStatus) {
           answerFeedbackAudioStatus.textContent = notice;
@@ -938,7 +936,7 @@
         const responseText = alreadyTranslated
           ? result.isCorrect
             ? `Tama! ${result.explanation_tl}`
-            : `Hindi tama. Ang tamang sagot ay ${correctChoice}. ${result.explanation_tl}`
+            : `GAGO! Ang confident mo pa, mali naman! Ang tamang sagot ay titik B. Maaaring gamitin ang computer sa karaniwang krimen; ang mga detalye ang tutukoy kung anong krimen ito.`
           : result.isCorrect
             ? `${lastCorrectReaction = randomReaction(correctReactions, lastCorrectReaction)} ${result.explanation}`
             : `${lastIncorrectReaction = randomReaction(incorrectReactions, lastIncorrectReaction)} The correct answer is ${result.correctAnswer}. ${result.explanation}`;
