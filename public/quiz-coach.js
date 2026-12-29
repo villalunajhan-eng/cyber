@@ -957,9 +957,9 @@
         const feedbackText = isTagalog && !result.isCorrect
           ? {
               'course-1-2': 'Pinagpalit mo pa! Hindi porket pareho silang cyber, pareho na rin ang ibig sabihin! Ang tamang sagot ay titik C. Cyber-dependent na krimen ang tumatarget sa system o data; cyber-enabled naman ang gumagamit ng teknolohiya sa tradisyonal na krimen.',
-              'course-1-3': 'Putek, ebidensiya na nga ang pinag-uusapan, parang tsismis lang ang tingin mo! Ang tamang sagot ay titik B. Maaaring ebidensiyang digital ang mensahe at log kung may kaugnayan, legal na nakuha, at napatunayan.',
-              'course-1-4': 'Wow, akala mo dahil fake profile, wala nang makakakilala? Galing naman ng detective natin! Ang tamang sagot ay titik C. Maaaring magtago ng pagkakakilanlan ang pekeng profile, pero makatutulong ang ibang rekord.',
-              'course-1-5': 'Ay wow, may sariling definition ka? Ikaw na gumawa ng batas? Ang tamang sagot ay titik A. Ang instrumento ang gamit sa paggawa ng krimen; ang target naman ang pinatutungkulan nito.',
+              'course-1-3': 'Ay wow, may sariling definition ka? Ikaw na gumawa ng batas? Ang tamang sagot ay titik A. Ang instrumento ang gamit sa paggawa ng krimen; ang target naman ang pinatutungkulan nito.',
+              'course-1-4': 'Putek, ebidensiya na nga ang pinag-uusapan, parang tsismis lang ang tingin mo! Ang tamang sagot ay titik B. Maaaring ebidensiyang digital ang mensahe at log kung may kaugnayan, legal na nakuha, at napatunayan.',
+              'course-1-5': 'Wow, akala mo dahil fake profile, wala nang makakakilala? Galing naman ng detective natin! Ang tamang sagot ay titik C. Maaaring magtago ng pagkakakilanlan ang pekeng profile, pero makatutulong ang ibang rekord.',
             }[result.tagalog_voiceover_key] || responseText
           : responseText;
         fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => { choice.disabled = true; });
