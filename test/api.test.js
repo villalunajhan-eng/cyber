@@ -428,6 +428,8 @@ test('bundled Android course content contains no answer keys', async () => {
     for (const question of level.questions) {
       assert.equal(typeof question.questionKey, 'string');
       assert.equal(question.questionVersion, 1);
+      assert.ok(question.questionTl);
+      assert.deepEqual(Object.keys(question.choicesTl), ['A', 'B', 'C', 'D']);
       assert.equal(Object.hasOwn(question, 'correct'), false);
       assert.equal(Object.hasOwn(question, 'explanation'), false);
     }

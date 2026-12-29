@@ -8,7 +8,7 @@ const appScriptUrl = new URL('../android/app/src/main/assets/app.js', import.met
 const courseContentUrl = new URL('../android/app/src/main/assets/course-content.json', import.meta.url);
 const newsCatalogUrl = new URL('../android/app/src/main/assets/news-briefings.json', import.meta.url);
 
-async function createAppHarness(initialUser = null, initialPath = '/') {
+async function createAppHarness(initialUser = null, initialPath = '/', initialSession = null) {
   const script = await readFile(appScriptUrl, 'utf8');
   const courseContent = JSON.parse(await readFile(courseContentUrl, 'utf8'));
   const newsCatalog = JSON.parse(await readFile(newsCatalogUrl, 'utf8'));
@@ -71,7 +71,7 @@ async function createAppHarness(initialUser = null, initialPath = '/') {
     updateActivePassword: () => JSON.stringify({ saved: true }),
   };
   const nativeApi = {
-    getSession: () => JSON.stringify({ token: '', user: null }),
+    getSession: () => JSON.stringify(initialSession || { token: '', user: null }),
     request: (id) => window.__apiResponse(id, 0, '{}', 'offline'),
     saveSession: () => true,
     clearSession: () => {},
@@ -241,4 +241,24 @@ test('offline quiz pages are marked so the mascot can be hidden', async () => {
   };
   const harness = await createAppHarness(savedUser, '/quiz/1');
   assert.match(harness.body.className, /\boffline-mode\b/);
+});
+
+test('offline Android quizzes use bundled Tagalog question and choice text when selected', async () => {
+  const savedUser = {
+    id: 'local-account-1',
+    local_id: 'local-account-1',
+    full_name: 'Offline Learner',
+    email: 'offline@example.test',
+    username: 'offline_learner',
+    language: 'tl',
+  };
+  const harness = await createAppHarness(savedUser, '/quiz/1', {
+    token: 'offline-token',
+    user: savedUser,
+    offline: true,
+  });
+  const quiz = await harness.window.CyberWiseApp.request('GET', '/api/v1/quizzes/1');
+  const bundledQuestion = JSON.parse(await readFile(courseContentUrl, 'utf8')).levels[0].questions[0];
+  assert.equal(quiz.questions[0].question, bundledQuestion.questionTl);
+  assert.deepEqual(quiz.questions[0].choices, bundledQuestion.choicesTl);
 });

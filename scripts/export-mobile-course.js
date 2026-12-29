@@ -15,12 +15,14 @@ const mobileContent = {
       questionKey: `course-${level.level}-${index + 1}`,
       questionVersion: 1,
       question: question.question,
+      questionTl: question.question_tl,
       choices: {
         A: question.a,
         B: question.b,
         C: question.c,
         D: question.d
-      }
+      },
+      choicesTl: question.choices_tl
     }))
   }))
 };

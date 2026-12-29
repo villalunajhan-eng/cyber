@@ -225,12 +225,13 @@
           description: level?.description || bundledLevel.description,
           course_level: bundledLevel.courseLevel,
         };
+        const useTagalog = user()?.language === 'tl';
         const questions = bundledLevel.questions.map((question, index) => ({
           id: index + 1,
           question_key: question.questionKey,
           question_version: question.questionVersion,
-          question: question.question,
-          choices: question.choices,
+          question: useTagalog ? question.questionTl : question.question,
+          choices: useTagalog ? question.choicesTl : question.choices,
         }));
         quizMetadata.set(String(quiz.id), quiz.course_level);
         quizQuestions.set(String(quiz.id), questions);
