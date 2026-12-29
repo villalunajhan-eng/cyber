@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, before, after } from 'node:test';
 import { COURSE_LEVELS, COURSE_LEVEL_XP } from '../course-content.js';
+import { readTagalogVoiceoverClip } from '../tagalog-voiceovers.js';
 
 let server;
 let directory;
@@ -214,6 +215,12 @@ test('native API shares learner data with the website and protects quiz answers'
     Authorization: `Bearer ${session.token}`,
     'Content-Type': 'application/json'
   };
+  const languageUpdate = await fetch(`${baseUrl}/api/v1/profile/language`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ language: 'tl' })
+  });
+  assert.equal(languageUpdate.status, 200);
 
   const coursesResponse = await fetch(`${baseUrl}/api/v1/courses`, { headers });
   assert.equal(coursesResponse.status, 200);
@@ -242,6 +249,27 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.equal(answerFeedback.isCorrect, true);
   assert.equal(answerFeedback.explanation_tl, COURSE_LEVELS[0].questions[0].explanation_tl);
   assert.equal(answerFeedback.tagalog_voiceover_key, 'course-1-1');
+
+  const savedVoiceoverResponse = await fetch(`${baseUrl}/api/v1/quiz/speech`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      text: 'Hindi tama ang sagot.',
+      voiceover_key: 'course-1-1-incorrect'
+    })
+  });
+  assert.equal(savedVoiceoverResponse.status, 200);
+  assert.deepEqual(await savedVoiceoverResponse.json(), readTagalogVoiceoverClip('course-1-1-incorrect'));
+
+  const missingVoiceoverResponse = await fetch(`${baseUrl}/api/v1/quiz/speech`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      text: 'Hindi tama ang sagot.',
+      voiceover_key: 'course-99-99-incorrect'
+    })
+  });
+  assert.equal(missingVoiceoverResponse.status, 404);
 
   const answers = Object.fromEntries(quiz.questions.map((question, index) => [
     String(question.id),

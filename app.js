@@ -170,13 +170,15 @@ async function makeQuizSpeechClip(userId,rawText,language,voiceoverKey){
  const text=typeof rawText==='string'?rawText.trim():'';
  if(!text||text.length>3000)throw new ApiError(400,'Speech text must be between 1 and 3000 characters.');
  if(voiceoverKey!==undefined&&!isValidTagalogVoiceoverKey(voiceoverKey))throw new ApiError(400,'Invalid Tagalog voiceover key.');
+ if(voiceoverKey&&language!=='tl')throw new ApiError(400,'Saved Tagalog voiceovers require Tagalog as the selected language.');
  const now=Date.now(),recent=(speechRequestTimes.get(userId)||[]).filter(time=>now-time<60000);
  if(recent.length>=30)throw new ApiError(429,'Speech is temporarily rate-limited. Please wait a minute and try again.');
  recent.push(now);speechRequestTimes.set(userId,recent);
  if(language==='tl'){
   if(voiceoverKey){
    const recordedClip=readTagalogVoiceoverClip(voiceoverKey);
-   if(recordedClip)return recordedClip;
+   if(!recordedClip)throw new ApiError(404,'The saved Tagalog voiceover is unavailable.');
+   return recordedClip;
   }
   const serviceUrl=process.env.TAGALOG_TTS_SERVICE_URL?.trim();
   if(serviceUrl){

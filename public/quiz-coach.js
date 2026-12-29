@@ -158,6 +158,7 @@
   }
 
   let answerCaptionText = null;
+  let answerFeedbackAudioStatus = null;
   let answerCaptionTimer;
   let answerCaptionSequence = 0;
 
@@ -198,9 +199,15 @@
   }
 
   let messageSequence = 0;
+  function isTagalogLocale() {
+    return window.CyberWiseI18n?.language === 'tl'
+      || /^tl(?:-|$)/i.test(document.documentElement.lang)
+      || document.documentElement.dataset.language === 'tl';
+  }
+
   function setMessage(text, alreadyTranslated = false) {
     const sequence = ++messageSequence;
-    if (!alreadyTranslated && window.CyberWiseI18n?.language === 'tl') {
+    if (!alreadyTranslated && isTagalogLocale() && window.CyberWiseI18n?.translate) {
       window.CyberWiseI18n.translate(text).then((translated) => {
         if (sequence === messageSequence) {
           message.textContent = translated;
@@ -348,7 +355,7 @@
     cancelSpeech();
     const run = speechRun;
     const utterance = new window.SpeechSynthesisUtterance(text);
-    const isTagalog = document.documentElement.lang === 'tl-PH';
+    const isTagalog = isTagalogLocale();
     const voices = window.speechSynthesis.getVoices();
     const filipinoVoice = isTagalog
       ? voices.find((voice) => /^(fil|tl)(-|$)/i.test(voice.lang))
@@ -494,7 +501,7 @@
     cancelSpeech();
     const run = speechRun;
     let spokenText = text;
-    if (window.CyberWiseI18n?.language === 'tl' && !alreadyTranslated) {
+    if (isTagalogLocale() && !alreadyTranslated && !voiceoverKey && window.CyberWiseI18n?.translate) {
       try {
         spokenText = await window.CyberWiseI18n.translate(text);
         if (run !== speechRun) return;
@@ -541,6 +548,17 @@
       }
     } catch (error) {
       if (error.name === 'AbortError' || run !== speechRun) return;
+      if (voiceoverKey) {
+        const notice = isTagalogLocale()
+          ? 'Hindi available ang naka-save na Tagalog voiceover. Suriin ang koneksyon at subukang muli.'
+          : 'Saved Tagalog voiceover unavailable. Check your connection and try again.';
+        status.textContent = notice;
+        if (answerFeedbackAudioStatus) {
+          answerFeedbackAudioStatus.textContent = notice;
+          answerFeedbackAudioStatus.hidden = false;
+        }
+        return;
+      }
       browserFallbackNotice = `Browser voice fallback: ${error.message}`;
       status.textContent = browserFallbackNotice;
       if (speakWithDeviceVoice(spokenText)) return;
@@ -675,7 +693,11 @@
     answerFeedbackCorrect.append(answerFeedbackCorrectLetter, answerFeedbackCorrectText);
     const answerFeedbackExplanation = document.createElement('p');
     answerFeedbackExplanation.className = 'quiz-answer-feedback-explanation';
-    answerFeedback.append(answerFeedbackTitle, answerFeedbackLabel, answerFeedbackCorrect, answerFeedbackExplanation);
+    answerFeedbackAudioStatus = document.createElement('p');
+    answerFeedbackAudioStatus.className = 'quiz-answer-feedback-audio-status';
+    answerFeedbackAudioStatus.setAttribute('role', 'status');
+    answerFeedbackAudioStatus.hidden = true;
+    answerFeedback.append(answerFeedbackTitle, answerFeedbackLabel, answerFeedbackCorrect, answerFeedbackExplanation, answerFeedbackAudioStatus);
     coach.after(answerFeedback);
     const answerCaption = document.createElement('div');
     answerCaption.className = 'quiz-answer-caption';
@@ -862,7 +884,8 @@
         if (pendingChecks.get(fieldset) !== request
           || fieldset.querySelector('input[type="radio"]:checked')?.value !== request.answer) return;
         const reaction = result.isCorrect ? 'correct' : 'incorrect';
-        const alreadyTranslated = window.CyberWiseI18n?.language === 'tl'
+        const isTagalog = isTagalogLocale();
+        const alreadyTranslated = isTagalog
           && typeof result.explanation_tl === 'string'
           && Boolean(result.explanation_tl.trim());
         const correctLetter = /^([A-D])\./.exec(result.correctAnswer || '')?.[1];
@@ -879,7 +902,6 @@
         const correctChoice = correctLetter
           ? fieldset.querySelector(`.choice input[value="${correctLetter}"]`)?.parentElement?.textContent.trim() || result.correctAnswer
           : result.correctAnswer;
-        const isTagalog = window.CyberWiseI18n?.language === 'tl';
         const feedbackSequence = ++answerFeedbackSequence;
         answerFeedbackTitle.textContent = result.isCorrect
           ? (isTagalog ? 'Tama ang sagot!' : 'Answer explanation')
@@ -902,6 +924,8 @@
           });
         }
         answerFeedback.hidden = false;
+        answerFeedbackAudioStatus.hidden = true;
+        answerFeedbackAudioStatus.textContent = '';
         answerCaption.hidden = false;
         clearCorrectLetterFlight();
         mascotMoveAnimation?.cancel();
@@ -924,7 +948,7 @@
         completedAnswers.add(fieldset);
         refreshQuestionControls();
         setMessage(responseText, alreadyTranslated);
-        const voiceoverKey = alreadyTranslated && /^course-\d+-\d+$/.test(result.tagalog_voiceover_key || '')
+        const voiceoverKey = isTagalog && /^course-\d+-\d+$/.test(result.tagalog_voiceover_key || '')
           ? `${result.tagalog_voiceover_key}-${result.isCorrect ? 'correct' : 'incorrect'}`
           : '';
         void speak(responseText, alreadyTranslated, voiceoverKey)
