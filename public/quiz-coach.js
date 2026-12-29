@@ -146,13 +146,13 @@
   function mouthForRhubarbShape(shape) {
     return ({
       A: 0,
-      B: 2,
+      B: 5,
       C: 2,
-      D: 1,
-      E: 3,
-      F: 2,
-      G: 2,
-      H: 2,
+      D: 3,
+      E: 1,
+      F: 4,
+      G: 1,
+      H: 1,
       X: 0,
     })[shape] ?? 0;
   }
