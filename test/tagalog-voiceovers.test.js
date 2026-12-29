@@ -24,3 +24,10 @@ test('voiceover keys are constrained to course question result variants', () => 
   assert.equal(isValidTagalogVoiceoverKey('../app'), false);
   assert.equal(readTagalogVoiceoverClip('../app'), null);
 });
+
+test('level 1 question 1 incorrect feedback uses the provided MP3 with lip-sync cues', () => {
+  const clip = readTagalogVoiceoverClip('course-1-1-incorrect');
+  assert.equal(clip.audio_mime_type, 'audio/mpeg');
+  assert.ok(Buffer.from(clip.audio_base64, 'base64').length > 0);
+  assert.ok(clip.mouth_cues.length > 0);
+});
