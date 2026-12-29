@@ -668,6 +668,11 @@
     answerFeedbackLabel.className = 'quiz-answer-feedback-label';
     const answerFeedbackCorrect = document.createElement('p');
     answerFeedbackCorrect.className = 'quiz-answer-feedback-correct';
+    const answerFeedbackCorrectLetter = document.createElement('span');
+    answerFeedbackCorrectLetter.className = 'quiz-answer-feedback-letter';
+    const answerFeedbackCorrectText = document.createElement('span');
+    answerFeedbackCorrectText.className = 'quiz-answer-feedback-correct-text';
+    answerFeedbackCorrect.append(answerFeedbackCorrectLetter, answerFeedbackCorrectText);
     const answerFeedbackExplanation = document.createElement('p');
     answerFeedbackExplanation.className = 'quiz-answer-feedback-explanation';
     answerFeedback.append(answerFeedbackTitle, answerFeedbackLabel, answerFeedbackCorrect, answerFeedbackExplanation);
@@ -685,6 +690,16 @@
     answerFeedback.after(answerCaption);
     let answerFeedbackSequence = 0;
     let mascotMoveAnimation;
+    let correctLetterAnimation;
+    let flyingCorrectLetter;
+
+    function clearCorrectLetterFlight() {
+      correctLetterAnimation?.cancel();
+      correctLetterAnimation = undefined;
+      flyingCorrectLetter?.remove();
+      flyingCorrectLetter = undefined;
+      answerFeedbackCorrectLetter.classList.remove('is-in-flight');
+    }
 
     function animateMascotFrom(startRect) {
       if (!startRect || !coachVisual) return;
@@ -701,6 +716,70 @@
           },
           { transform: 'translate(0, 0) scale(1, 1)' },
         ], { duration: 540, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      });
+    }
+
+    function animateCorrectLetterFrom(startRect, sourceStyle, letter) {
+      if (!startRect || !letter) return;
+      window.requestAnimationFrame(() => {
+        const endRect = answerFeedbackCorrectLetter.getBoundingClientRect();
+        if (!endRect.width || !endRect.height
+          || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+          || typeof answerFeedbackCorrectLetter.animate !== 'function') return;
+        const flyer = document.createElement('span');
+        flyer.className = 'quiz-answer-letter-flight';
+        flyer.textContent = letter;
+        flyer.style.left = `${startRect.left}px`;
+        flyer.style.top = `${startRect.top}px`;
+        flyer.style.width = `${startRect.width}px`;
+        flyer.style.height = `${startRect.height}px`;
+        flyer.style.color = sourceStyle?.color || '';
+        flyer.style.fontFamily = sourceStyle?.fontFamily || '';
+        flyer.style.fontSize = sourceStyle?.fontSize || '';
+        flyer.style.fontWeight = sourceStyle?.fontWeight || '';
+        flyer.style.lineHeight = sourceStyle?.lineHeight || '';
+        if (sourceStyle) {
+          flyer.style.backgroundColor = 'transparent';
+          flyer.style.borderRadius = '0';
+          flyer.style.boxShadow = 'none';
+        }
+        document.body.append(flyer);
+        answerFeedbackCorrectLetter.classList.add('is-in-flight');
+        const targetStyle = window.getComputedStyle(answerFeedbackCorrectLetter);
+        const animation = flyer.animate([
+          {
+            left: `${startRect.left}px`,
+            top: `${startRect.top}px`,
+            width: `${startRect.width}px`,
+            height: `${startRect.height}px`,
+            fontSize: sourceStyle?.fontSize || targetStyle.fontSize,
+            color: sourceStyle?.color || targetStyle.color,
+            backgroundColor: 'transparent',
+            borderRadius: '0',
+            boxShadow: 'none',
+          },
+          {
+            left: `${endRect.left}px`,
+            top: `${endRect.top}px`,
+            width: `${endRect.width}px`,
+            height: `${endRect.height}px`,
+            fontSize: targetStyle.fontSize,
+            color: targetStyle.color,
+            backgroundColor: targetStyle.backgroundColor,
+            borderRadius: targetStyle.borderRadius,
+            boxShadow: targetStyle.boxShadow,
+          },
+        ], { duration: 620, easing: 'cubic-bezier(.2,.8,.2,1)' });
+        flyingCorrectLetter = flyer;
+        correctLetterAnimation = animation;
+        const finish = () => {
+          flyer.remove();
+          answerFeedbackCorrectLetter.classList.remove('is-in-flight');
+          if (flyingCorrectLetter === flyer) flyingCorrectLetter = undefined;
+          if (correctLetterAnimation === animation) correctLetterAnimation = undefined;
+        };
+        animation.onfinish = finish;
+        animation.oncancel = finish;
       });
     }
 
@@ -787,6 +866,11 @@
           && typeof result.explanation_tl === 'string'
           && Boolean(result.explanation_tl.trim());
         const correctLetter = /^([A-D])\./.exec(result.correctAnswer || '')?.[1];
+        const correctLetterSource = correctLetter
+          ? fieldset.querySelector(`.choice input[value="${correctLetter}"]`)?.parentElement?.querySelector('b')
+          : null;
+        const correctLetterSourceRect = correctLetterSource?.getBoundingClientRect();
+        const correctLetterSourceStyle = correctLetterSource ? window.getComputedStyle(correctLetterSource) : undefined;
         if (!result.isCorrect && correctLetter) {
           fieldset.querySelector(`.choice input[value="${correctLetter}"]`)
             ?.closest('.choice')
@@ -802,7 +886,10 @@
           : (isTagalog ? 'Suriin natin ang sagot' : "Let's review the answer");
         answerFeedbackLabel.textContent = isTagalog ? 'Tamang sagot' : 'Correct answer';
         answerCaptionLabel.textContent = isTagalog ? 'SINASABI NG MASCOT' : 'MASCOT SAYS';
-        answerFeedbackCorrect.textContent = correctChoice;
+        answerFeedbackCorrectLetter.textContent = correctLetter || '';
+        answerFeedbackCorrectText.textContent = correctLetter
+          ? correctChoice.replace(/^[A-D]\.\s*/, '')
+          : correctChoice;
         const explanation = alreadyTranslated ? result.explanation_tl : result.explanation || '';
         answerFeedbackExplanation.textContent = explanation;
         if (isTagalog && !alreadyTranslated && explanation && window.CyberWiseI18n?.translate) {
@@ -816,11 +903,13 @@
         }
         answerFeedback.hidden = false;
         answerCaption.hidden = false;
+        clearCorrectLetterFlight();
         mascotMoveAnimation?.cancel();
         const mascotStart = coachVisual?.getBoundingClientRect();
         quizScreen?.classList.add('is-answer-feedback');
         coach.classList.add('is-answer-feedback');
         animateMascotFrom(mascotStart);
+        animateCorrectLetterFrom(correctLetterSourceRect, correctLetterSourceStyle, correctLetter);
         answerFeedbackTitle.focus({ preventScroll: true });
         const responseText = alreadyTranslated
           ? result.isCorrect
@@ -888,6 +977,7 @@
       function showQuestion(index, moveFocus) {
         currentQuestion = index;
         answerFeedbackSequence += 1;
+        clearCorrectLetterFlight();
         mascotMoveAnimation?.cancel();
         const mascotStart = quizScreen?.classList.contains('is-answer-feedback')
           ? coachVisual?.getBoundingClientRect()
