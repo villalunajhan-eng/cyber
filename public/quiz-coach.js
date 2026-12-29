@@ -40,6 +40,7 @@
   `;
 
   const face = coach.querySelector('[data-mascot-face]');
+  const coachVisual = coach.querySelector('.quiz-coach-visual');
   const message = coach.querySelector('[data-coach-message]');
   const status = coach.querySelector('[data-coach-status]');
   const voiceToggle = coach.querySelector('[data-voice-toggle]');
@@ -156,16 +157,65 @@
     })[shape] ?? 0;
   }
 
+  let answerCaptionText = null;
+  let answerCaptionTimer;
+  let answerCaptionSequence = 0;
+
+  function typeAnswerCaption(text) {
+    if (!answerCaptionText) return;
+    const sequence = ++answerCaptionSequence;
+    window.clearInterval(answerCaptionTimer);
+    answerCaptionTimer = undefined;
+    answerCaptionText.textContent = '';
+    answerCaptionText.classList.remove('is-typing');
+    const characters = Array.from(text);
+    if (!characters.length) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      answerCaptionText.textContent = text;
+      return;
+    }
+    answerCaptionText.classList.add('is-typing');
+    let index = 0;
+    answerCaptionTimer = window.setInterval(() => {
+      if (sequence !== answerCaptionSequence) return;
+      index += 1;
+      answerCaptionText.textContent = characters.slice(0, index).join('');
+      if (index >= characters.length) {
+        window.clearInterval(answerCaptionTimer);
+        answerCaptionTimer = undefined;
+        answerCaptionText.classList.remove('is-typing');
+      }
+    }, 38);
+  }
+
+  function clearAnswerCaption() {
+    answerCaptionSequence += 1;
+    window.clearInterval(answerCaptionTimer);
+    answerCaptionTimer = undefined;
+    if (!answerCaptionText) return;
+    answerCaptionText.textContent = '';
+    answerCaptionText.classList.remove('is-typing');
+  }
+
   let messageSequence = 0;
   function setMessage(text, alreadyTranslated = false) {
     const sequence = ++messageSequence;
     if (!alreadyTranslated && window.CyberWiseI18n?.language === 'tl') {
       window.CyberWiseI18n.translate(text).then((translated) => {
-        if (sequence === messageSequence) message.textContent = translated;
-      }).catch(() => { if (sequence === messageSequence) message.textContent = text; });
+        if (sequence === messageSequence) {
+          message.textContent = translated;
+          if (coach.classList.contains('is-answer-feedback')) typeAnswerCaption(translated);
+        }
+      }).catch(() => {
+        if (sequence === messageSequence) {
+          message.textContent = text;
+          if (coach.classList.contains('is-answer-feedback')) typeAnswerCaption(text);
+        }
+      });
       return;
     }
     message.textContent = text;
+    if (coach.classList.contains('is-answer-feedback')) typeAnswerCaption(text);
   }
 
   function setReaction(reaction) {
@@ -622,7 +672,37 @@
     answerFeedbackExplanation.className = 'quiz-answer-feedback-explanation';
     answerFeedback.append(answerFeedbackTitle, answerFeedbackLabel, answerFeedbackCorrect, answerFeedbackExplanation);
     coach.after(answerFeedback);
+    const answerCaption = document.createElement('div');
+    answerCaption.className = 'quiz-answer-caption';
+    answerCaption.hidden = true;
+    const answerCaptionLabel = document.createElement('span');
+    answerCaptionLabel.className = 'quiz-answer-caption-label';
+    answerCaptionLabel.textContent = 'MASCOT SAYS';
+    answerCaptionText = document.createElement('p');
+    answerCaptionText.className = 'quiz-answer-caption-text';
+    answerCaptionText.setAttribute('aria-live', 'off');
+    answerCaption.append(answerCaptionLabel, answerCaptionText);
+    answerFeedback.after(answerCaption);
     let answerFeedbackSequence = 0;
+    let mascotMoveAnimation;
+
+    function animateMascotFrom(startRect) {
+      if (!startRect || !coachVisual) return;
+      window.requestAnimationFrame(() => {
+        const endRect = coachVisual.getBoundingClientRect();
+        if (!endRect.width || !endRect.height
+          || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+          || typeof coachVisual.animate !== 'function') return;
+        const scaleX = startRect.width / endRect.width;
+        const scaleY = startRect.height / endRect.height;
+        mascotMoveAnimation = coachVisual.animate([
+          {
+            transform: `translate(${startRect.left - endRect.left}px, ${startRect.top - endRect.top}px) scale(${scaleX}, ${scaleY})`,
+          },
+          { transform: 'translate(0, 0) scale(1, 1)' },
+        ], { duration: 540, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      });
+    }
 
     const fieldsets = [...form.querySelectorAll('fieldset')];
     const pendingChecks = new WeakMap();
@@ -721,6 +801,7 @@
           ? (isTagalog ? 'Tama ang sagot!' : 'Answer explanation')
           : (isTagalog ? 'Suriin natin ang sagot' : "Let's review the answer");
         answerFeedbackLabel.textContent = isTagalog ? 'Tamang sagot' : 'Correct answer';
+        answerCaptionLabel.textContent = isTagalog ? 'SINASABI NG MASCOT' : 'MASCOT SAYS';
         answerFeedbackCorrect.textContent = correctChoice;
         const explanation = alreadyTranslated ? result.explanation_tl : result.explanation || '';
         answerFeedbackExplanation.textContent = explanation;
@@ -734,7 +815,12 @@
           });
         }
         answerFeedback.hidden = false;
+        answerCaption.hidden = false;
+        mascotMoveAnimation?.cancel();
+        const mascotStart = coachVisual?.getBoundingClientRect();
         quizScreen?.classList.add('is-answer-feedback');
+        coach.classList.add('is-answer-feedback');
+        animateMascotFrom(mascotStart);
         answerFeedbackTitle.focus({ preventScroll: true });
         const responseText = alreadyTranslated
           ? result.isCorrect
@@ -802,8 +888,16 @@
       function showQuestion(index, moveFocus) {
         currentQuestion = index;
         answerFeedbackSequence += 1;
+        mascotMoveAnimation?.cancel();
+        const mascotStart = quizScreen?.classList.contains('is-answer-feedback')
+          ? coachVisual?.getBoundingClientRect()
+          : undefined;
         quizScreen?.classList.remove('is-answer-feedback');
+        coach.classList.remove('is-answer-feedback');
         answerFeedback.hidden = true;
+        answerCaption.hidden = true;
+        clearAnswerCaption();
+        animateMascotFrom(mascotStart);
         setReaction('');
         fieldsets.forEach((fieldset, fieldsetIndex) => {
           fieldset.hidden = fieldsetIndex !== currentQuestion;
@@ -918,6 +1012,7 @@
 
   window.addEventListener('pagehide', () => {
     cancelSpeech();
+    clearAnswerCaption();
     window.screen?.orientation?.unlock?.();
   }, { once: true });
 })();
