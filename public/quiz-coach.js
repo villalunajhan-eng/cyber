@@ -26,7 +26,6 @@
   coach.setAttribute('aria-label', 'CyberWise quiz mascot');
   coach.innerHTML = `
     <div class="quiz-coach-visual" aria-hidden="true">
-      <span class="quiz-coach-halo"></span>
       <canvas class="quiz-coach-face" data-mascot-face width="240" height="240"></canvas>
       <div class="quiz-coach-sound-waves"><i></i><i></i><i></i></div>
     </div>
