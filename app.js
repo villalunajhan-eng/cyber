@@ -8,6 +8,7 @@ import { COURSE_LEVELS, COURSE_PASS_PERCENTAGE, COURSE_LEVEL_XP } from './course
 import { NEWS_BRIEFINGS } from './news-briefings.js';
 import { fetchLatestCyberNews } from './news-feed.js';
 import { relatedNewsVideoForTopic } from './news-video.js';
+import { localizeQuizQuestions } from './quiz-localization.js';
 import { KokoroSpeechWorker, MmsSpeechWorker } from './quiz-speech.js';
 import { isValidTtsServiceAuthorization, requestTagalogTtsClip } from './tagalog-tts-service.js';
 import { isValidTagalogVoiceoverKey, readTagalogVoiceoverClip } from './tagalog-voiceovers.js';
@@ -317,7 +318,7 @@ const created=await createAccount({full_name:fullName,email,username,password_ha
   const practice=q("SELECT z.id,z.title,z.description,count(questions.id) question_count FROM quizzes z JOIN questions ON questions.quiz_id=z.id WHERE z.status='published' AND z.course_level IS NULL GROUP BY z.id ORDER BY z.id");
   sendJson(res,200,{levels,practice,completedLevels:[...progress.completed],unlockedLevel:progress.unlockedLevel,totalLevels:COURSE_LEVELS.length,passPercentage:COURSE_PASS_PERCENTAGE,xpPerLevel:COURSE_LEVEL_XP});return;
  }
- match=path.match(/^\/api\/v1\/quizzes\/(\d+)$/);if(match&&method==='GET'){const {quiz,questions}=apiQuiz(Number(match[1]),user.id);sendJson(res,200,{quiz,passPercentage:COURSE_PASS_PERCENTAGE,questions:questions.map(({id,api_key,version,question,a,b,c,d,category})=>({id,question_key:api_key,question_version:version,question,choices:{A:a,B:b,C:c,D:d},category}))});return;}
+ match=path.match(/^\/api\/v1\/quizzes\/(\d+)$/);if(match&&method==='GET'){const {quiz,questions}=apiQuiz(Number(match[1]),user.id);let localizedQuestions=questions;if(user.language==='tl'){try{localizedQuestions=await localizeQuizQuestions(questions,'tl',texts=>translateBatchToTagalog(texts,{excludedValues:[user.full_name,user.email,user.username]}));}catch(error){console.error('Tagalog quiz question translation failed:',error.message);throw new ApiError(503,'Tagalog quiz questions are unavailable right now. Please try again.');}}sendJson(res,200,{quiz,passPercentage:COURSE_PASS_PERCENTAGE,questions:localizedQuestions.map(({id,api_key,version,question,a,b,c,d,category})=>({id,question_key:api_key,question_version:version,question,choices:{A:a,B:b,C:c,D:d},category}))});return;}
  match=path.match(/^\/api\/v1\/quizzes\/(\d+)\/answer-check$/);if(match&&method==='POST'){
   const questionId=Number(data.question_id),answer=data.answer;
   if(!Number.isSafeInteger(questionId)||!['A','B','C','D'].includes(answer))throw new ApiError(400,'Choose a valid answer before continuing.');
