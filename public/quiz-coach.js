@@ -18,6 +18,9 @@
   let activeNativeSpeechId = '';
   let nativeSpeechText = '';
   let nativeSpeechSequence = 0;
+  let answerSpeechPending = false;
+  let answerSpeechHasStarted = false;
+  let answerSpeechGateChanged = () => {};
   const csrfToken = form?.querySelector('input[name="csrf"]')?.value
     || decodeURIComponent(document.cookie.match(/(?:^|;\s*)cw_csrf=([^;]+)/)?.[1] || '');
 
@@ -246,6 +249,13 @@
 
   function setSpeaking(isSpeaking) {
     coach.classList.toggle('is-speaking', isSpeaking);
+    if (isSpeaking) {
+      answerSpeechHasStarted = true;
+    } else if (answerSpeechPending && answerSpeechHasStarted) {
+      answerSpeechPending = false;
+      answerSpeechHasStarted = false;
+      answerSpeechGateChanged();
+    }
     if (riveInstance && riveAnimationName) {
       if (isSpeaking) riveInstance.play(riveAnimationName);
       else riveInstance.pause(riveAnimationName);
@@ -257,6 +267,7 @@
 
   function cancelSpeech() {
     speechRun += 1;
+    answerSpeechHasStarted = false;
     window.CyberWiseNative?.stopDeviceVoice?.();
     activeNativeSpeechId = '';
     window.clearInterval(fallbackTimer);
@@ -555,6 +566,9 @@
           answerFeedbackAudioStatus.textContent = notice;
           answerFeedbackAudioStatus.hidden = false;
         }
+        answerSpeechPending = false;
+        answerSpeechHasStarted = false;
+        answerSpeechGateChanged();
         return;
       }
       browserFallbackNotice = `Browser voice fallback: ${error.message}`;
@@ -957,6 +971,9 @@
         const voiceoverKey = isTagalog && /^course-\d+-\d+$/.test(result.tagalog_voiceover_key || '')
           ? `${result.tagalog_voiceover_key}-${result.isCorrect ? 'correct' : 'incorrect'}`
           : '';
+        answerSpeechPending = voiceEnabled;
+        answerSpeechHasStarted = false;
+        refreshQuestionControls();
         void speak(feedbackText, alreadyTranslated, voiceoverKey)
           .catch((error) => console.error('Mascot speech failed:', error));
       } catch (error) {
@@ -998,14 +1015,18 @@
       navigation.append(previousButton, nextButton, submitButton);
 
       let currentQuestion = 0;
+      answerSpeechGateChanged = () => refreshQuestionControls();
       refreshQuestionControls = () => {
         const active = fieldsets[currentQuestion];
         const answered = completedAnswers.has(active);
-        nextButton.disabled = !answered || pendingChecks.has(active);
+        nextButton.hidden = !answered || answerSpeechPending || pendingChecks.has(active);
+        nextButton.disabled = !answered || answerSpeechPending || pendingChecks.has(active);
         submitButton.disabled = fieldsets.some((fieldset) => !completedAnswers.has(fieldset));
       };
       function showQuestion(index, moveFocus) {
         currentQuestion = index;
+        answerSpeechPending = false;
+        answerSpeechHasStarted = false;
         answerFeedbackSequence += 1;
         clearCorrectLetterFlight();
         mascotMoveAnimation?.cancel();
