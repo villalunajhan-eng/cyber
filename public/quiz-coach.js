@@ -608,6 +608,22 @@
     setMessage('Hi! I can read each question aloud and cheer you on as you answer.');
     form.parentNode.insertBefore(coach, form);
 
+    const answerFeedback = document.createElement('section');
+    answerFeedback.className = 'quiz-answer-feedback';
+    answerFeedback.setAttribute('aria-live', 'polite');
+    answerFeedback.hidden = true;
+    const answerFeedbackTitle = document.createElement('h2');
+    answerFeedbackTitle.tabIndex = -1;
+    const answerFeedbackLabel = document.createElement('p');
+    answerFeedbackLabel.className = 'quiz-answer-feedback-label';
+    const answerFeedbackCorrect = document.createElement('p');
+    answerFeedbackCorrect.className = 'quiz-answer-feedback-correct';
+    const answerFeedbackExplanation = document.createElement('p');
+    answerFeedbackExplanation.className = 'quiz-answer-feedback-explanation';
+    answerFeedback.append(answerFeedbackTitle, answerFeedbackLabel, answerFeedbackCorrect, answerFeedbackExplanation);
+    coach.after(answerFeedback);
+    let answerFeedbackSequence = 0;
+
     const fieldsets = [...form.querySelectorAll('fieldset')];
     const pendingChecks = new WeakMap();
     const completedAnswers = new WeakSet();
@@ -699,6 +715,27 @@
         const correctChoice = correctLetter
           ? fieldset.querySelector(`.choice input[value="${correctLetter}"]`)?.parentElement?.textContent.trim() || result.correctAnswer
           : result.correctAnswer;
+        const isTagalog = window.CyberWiseI18n?.language === 'tl';
+        const feedbackSequence = ++answerFeedbackSequence;
+        answerFeedbackTitle.textContent = result.isCorrect
+          ? (isTagalog ? 'Tama ang sagot!' : 'Answer explanation')
+          : (isTagalog ? 'Suriin natin ang sagot' : "Let's review the answer");
+        answerFeedbackLabel.textContent = isTagalog ? 'Tamang sagot' : 'Correct answer';
+        answerFeedbackCorrect.textContent = correctChoice;
+        const explanation = alreadyTranslated ? result.explanation_tl : result.explanation || '';
+        answerFeedbackExplanation.textContent = explanation;
+        if (isTagalog && !alreadyTranslated && explanation && window.CyberWiseI18n?.translate) {
+          window.CyberWiseI18n.translate(explanation).then((translated) => {
+            if (feedbackSequence === answerFeedbackSequence) answerFeedbackExplanation.textContent = translated;
+          }).catch((error) => {
+            if (feedbackSequence === answerFeedbackSequence) {
+              console.error('Answer explanation translation failed:', error);
+            }
+          });
+        }
+        answerFeedback.hidden = false;
+        quizScreen?.classList.add('is-answer-feedback');
+        answerFeedbackTitle.focus({ preventScroll: true });
         const responseText = alreadyTranslated
           ? result.isCorrect
             ? `Tama! ${result.explanation_tl}`
@@ -764,6 +801,9 @@
       };
       function showQuestion(index, moveFocus) {
         currentQuestion = index;
+        answerFeedbackSequence += 1;
+        quizScreen?.classList.remove('is-answer-feedback');
+        answerFeedback.hidden = true;
         setReaction('');
         fieldsets.forEach((fieldset, fieldsetIndex) => {
           fieldset.hidden = fieldsetIndex !== currentQuestion;
