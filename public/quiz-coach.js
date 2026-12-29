@@ -940,16 +940,19 @@
           : result.isCorrect
             ? `${lastCorrectReaction = randomReaction(correctReactions, lastCorrectReaction)} ${result.explanation}`
             : `${lastIncorrectReaction = randomReaction(incorrectReactions, lastIncorrectReaction)} The correct answer is ${result.correctAnswer}. ${result.explanation}`;
+        const feedbackText = isTagalog && !result.isCorrect && result.tagalog_voiceover_key === 'course-1-2'
+          ? 'Pinagpalit mo pa! Hindi porket pareho silang cyber, pareho na rin ang ibig sabihin! Ang tamang sagot ay titik C. Cyber-dependent na krimen ang tumatarget sa system o data; cyber-enabled naman ang gumagamit ng teknolohiya sa tradisyonal na krimen.'
+          : responseText;
         fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => { choice.disabled = true; });
         answerSubmit.hidden = true;
         setReaction(result.isCorrect ? 'cheering' : 'frustrated');
         completedAnswers.add(fieldset);
         refreshQuestionControls();
-        setMessage(responseText, alreadyTranslated);
+        setMessage(feedbackText, alreadyTranslated);
         const voiceoverKey = isTagalog && /^course-\d+-\d+$/.test(result.tagalog_voiceover_key || '')
           ? `${result.tagalog_voiceover_key}-${result.isCorrect ? 'correct' : 'incorrect'}`
           : '';
-        void speak(responseText, alreadyTranslated, voiceoverKey)
+        void speak(feedbackText, alreadyTranslated, voiceoverKey)
           .catch((error) => console.error('Mascot speech failed:', error));
       } catch (error) {
         if (error.name === 'AbortError' || pendingChecks.get(fieldset) !== request) return;

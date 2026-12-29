@@ -31,3 +31,11 @@ test('level 1 question 1 incorrect feedback uses the provided MP3 with lip-sync 
   assert.ok(Buffer.from(clip.audio_base64, 'base64').length > 0);
   assert.ok(clip.mouth_cues.length > 0);
 });
+
+test('level 1 question 2 incorrect feedback uses the provided MP3 with lip-sync cues', () => {
+  const clip = readTagalogVoiceoverClip('course-1-2-incorrect');
+  assert.equal(clip.audio_mime_type, 'audio/mpeg');
+  assert.ok(Buffer.from(clip.audio_base64, 'base64').length > 0);
+  assert.ok(clip.mouth_cues.length > 0);
+  assert.ok(clip.mouth_cues.every(cue => Number.isFinite(cue.start) && cue.end > cue.start));
+});
