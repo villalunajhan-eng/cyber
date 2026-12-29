@@ -691,6 +691,11 @@
           && typeof result.explanation_tl === 'string'
           && Boolean(result.explanation_tl.trim());
         const correctLetter = /^([A-D])\./.exec(result.correctAnswer || '')?.[1];
+        if (!result.isCorrect && correctLetter) {
+          fieldset.querySelector(`.choice input[value="${correctLetter}"]`)
+            ?.closest('.choice')
+            ?.classList.add('is-correct-answer');
+        }
         const correctChoice = correctLetter
           ? fieldset.querySelector(`.choice input[value="${correctLetter}"]`)?.parentElement?.textContent.trim() || result.correctAnswer
           : result.correctAnswer;
