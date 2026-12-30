@@ -102,7 +102,7 @@
     try {
       window.rive.RuntimeLoader?.setWasmUrl('/rive.wasm');
       riveInstance = new window.rive.Rive({
-        src: '/untitled.riv?v=quiz-mascot-v2',
+        src: '/untitled.riv?v=quiz-mascot-lipsync-v3',
         canvas: face,
         artboard: 'Turtle Mascot',
         stateMachine: 'State Machine 1',

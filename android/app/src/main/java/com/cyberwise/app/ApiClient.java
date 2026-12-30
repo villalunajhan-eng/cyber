@@ -33,8 +33,11 @@ final class ApiClient {
             try {
                 connection = (HttpURLConnection) new URL(BASE_URL + path).openConnection();
                 connection.setRequestMethod(method);
-                connection.setConnectTimeout(75000);
-                connection.setReadTimeout("/api/v1/quiz/speech".equals(path) ? 210000 : 90000);
+                boolean authenticationRequest = "/api/v1/auth/login".equals(path)
+                        || "/api/v1/auth/register".equals(path);
+                connection.setConnectTimeout(authenticationRequest ? 180000 : 75000);
+                connection.setReadTimeout(authenticationRequest ? 180000
+                        : "/api/v1/quiz/speech".equals(path) ? 210000 : 90000);
                 connection.setRequestProperty("Accept", "application/json");
                 if (token != null && !token.isEmpty()) {
                     connection.setRequestProperty("Authorization", "Bearer " + token);

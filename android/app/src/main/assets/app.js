@@ -25,13 +25,14 @@
       return;
     }
     const id = ++requestId;
+    const authenticationRequest = path === '/api/v1/auth/login' || path === '/api/v1/auth/register';
     const timeout = setTimeout(() => {
       if (!pending.has(id)) return;
       pending.delete(id);
       const error = new Error('The CyberWise server did not respond in time. Check your connection and try again.');
       error.networkError = true;
       reject(error);
-    }, path === '/api/v1/quiz/speech' ? 215000 : 95000);
+    }, authenticationRequest ? 185000 : path === '/api/v1/quiz/speech' ? 215000 : 95000);
     pending.set(id, {
       resolve: (value) => { clearTimeout(timeout); resolve(value); },
       reject: (error) => { clearTimeout(timeout); reject(error); },
