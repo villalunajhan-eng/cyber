@@ -725,6 +725,7 @@
     answerFeedback.after(answerCaption);
     let answerFeedbackSequence = 0;
     let mascotMoveAnimation;
+    let wrongAnswerCueAnimation;
     let correctLetterAnimation;
     let flyingCorrectLetter;
 
@@ -752,6 +753,27 @@
           { transform: 'translate(0, 0) scale(1, 1)' },
         ], { duration: 540, easing: 'cubic-bezier(.2,.8,.2,1)' });
       });
+    }
+
+    async function animateWrongAnswerCue(choice) {
+      if (!choice || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        || typeof choice.animate !== 'function') return;
+      const background = window.getComputedStyle(choice).backgroundColor;
+      const animation = choice.animate([
+        { transform: 'translateX(0)', backgroundColor: background },
+        { transform: 'translateX(-5px)', backgroundColor: '#fff0ed' },
+        { transform: 'translateX(5px)', backgroundColor: '#fff0ed' },
+        { transform: 'translateX(-3px)', backgroundColor: '#fff0ed' },
+        { transform: 'translateX(0)', backgroundColor: background },
+      ], { duration: 340, easing: 'ease-in-out' });
+      wrongAnswerCueAnimation = animation;
+      try {
+        await animation.finished;
+      } catch (error) {
+        if (error.name !== 'AbortError') throw error;
+      } finally {
+        if (wrongAnswerCueAnimation === animation) wrongAnswerCueAnimation = undefined;
+      }
     }
 
     function animateCorrectLetterFrom(startRect, sourceStyle, letter) {
@@ -896,6 +918,16 @@
         }
         if (pendingChecks.get(fieldset) !== request
           || fieldset.querySelector('input[type="radio"]:checked')?.value !== request.answer) return;
+        if (!result.isCorrect) {
+          await animateWrongAnswerCue(input.closest('.choice'));
+          if (pendingChecks.get(fieldset) !== request
+            || fieldset.querySelector('input[type="radio"]:checked')?.value !== request.answer) return;
+        }
+        if (!result.isCorrect && correctLetter) {
+          fieldset.querySelector(`.choice input[value="${correctLetter}"]`)
+            ?.closest('.choice')
+            ?.classList.add('is-correct-answer');
+        }
         const reaction = result.isCorrect ? 'correct' : 'incorrect';
         const isTagalog = isTagalogLocale();
         const alreadyTranslated = isTagalog
@@ -907,11 +939,6 @@
           : null;
         const correctLetterSourceRect = correctLetterSource?.getBoundingClientRect();
         const correctLetterSourceStyle = correctLetterSource ? window.getComputedStyle(correctLetterSource) : undefined;
-        if (!result.isCorrect && correctLetter) {
-          fieldset.querySelector(`.choice input[value="${correctLetter}"]`)
-            ?.closest('.choice')
-            ?.classList.add('is-correct-answer');
-        }
         const correctChoice = correctLetter
           ? fieldset.querySelector(`.choice input[value="${correctLetter}"]`)?.parentElement?.textContent.trim() || result.correctAnswer
           : result.correctAnswer;
@@ -1039,6 +1066,16 @@
         submitButton.disabled = fieldsets.some((fieldset) => !completedAnswers.has(fieldset));
       };
       function showQuestion(index, moveFocus) {
+        const activeFieldset = fieldsets[currentQuestion];
+        const pendingRequest = pendingChecks.get(activeFieldset);
+        if (pendingRequest) {
+          pendingChecks.delete(activeFieldset);
+          pendingRequest.controller.abort();
+          activeFieldset.querySelectorAll('input[type="radio"]').forEach((choice) => { choice.disabled = false; });
+          activeFieldset.querySelector('button.quiz-answer-submit')?.removeAttribute('disabled');
+        }
+        wrongAnswerCueAnimation?.cancel();
+        wrongAnswerCueAnimation = undefined;
         currentQuestion = index;
         answerSpeechPending = false;
         answerSpeechHasStarted = false;
