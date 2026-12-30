@@ -74,6 +74,7 @@ public final class MainActivity extends Activity {
     private static final String WEB_API_USER_KEY = "web_api_user";
     private static final String LANGUAGE_KEY = "app_language";
     private static final String APP_ASSET_HOST = "appassets.androidplatform.net";
+    private static final String ONLINE_WEBSITE_HOST = Uri.parse(ApiClient.BASE_URL).getHost();
     private static final String NEWS_CACHE = "news_catalog";
     private static final int INK = Color.rgb(20, 32, 54);
     private static final int MUTED = Color.rgb(93, 106, 125);
@@ -98,6 +99,8 @@ public final class MainActivity extends Activity {
     private int quizPreviousOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
     private int quizPreviousSystemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE;
     private boolean quizOrientationActive;
+    private boolean onlineWebsiteEntryPending;
+    private volatile boolean onlineLogoutPending;
     private OfflineStore offlineStore;
     private final Object syncLock = new Object();
     private boolean syncInProgress;
@@ -130,8 +133,7 @@ public final class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setSupportMultipleWindows(false);
-        website.addJavascriptInterface(new WebAppBridge(), "CyberWiseApi");
-        website.addJavascriptInterface(new OfflineBridge(), "CyberWiseNative");
+        attachAppBridges();
         website.setWebChromeClient(new CyberWiseWebChromeClient());
         website.setWebViewClient(new WebViewClient() {
             @Override
@@ -140,6 +142,14 @@ public final class MainActivity extends Activity {
                 Uri uri = request.getUrl();
                 if (APP_ASSET_HOST.equalsIgnoreCase(uri.getHost())) {
                     return interceptBundledAsset(uri);
+                }
+                if (isOnlineWebsite(uri)) {
+                    if (request.isForMainFrame()
+                            && "POST".equalsIgnoreCase(request.getMethod())
+                            && "/logout".equals(uri.getPath())) {
+                        onlineLogoutPending = true;
+                    }
+                    return null;
                 }
                 if (!request.isForMainFrame()
                         && "https".equalsIgnoreCase(uri.getScheme())
@@ -155,6 +165,9 @@ public final class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if (APP_ASSET_HOST.equalsIgnoreCase(uri.getHost())) {
+                    return false;
+                }
+                if (isOnlineWebsite(uri)) {
                     return false;
                 }
                 if (!request.isForMainFrame()
@@ -175,6 +188,25 @@ public final class MainActivity extends Activity {
             }
 
             @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                Uri uri = Uri.parse(url);
+                if (!isOnlineWebsite(uri)) return;
+                boolean expiredSessionLogin = "/login".equals(uri.getPath())
+                        && "expired".equals(uri.getQueryParameter("app-auth"));
+                boolean loggedOut = "/login".equals(uri.getPath())
+                        && (!onlineWebsiteEntryPending || onlineLogoutPending);
+                if (expiredSessionLogin || loggedOut) {
+                    finishOnlineWebsiteSession();
+                    return;
+                }
+                if (onlineWebsiteEntryPending) {
+                    onlineWebsiteEntryPending = false;
+                    website.clearHistory();
+                }
+            }
+
+            @Override
             public void onReceivedError(WebView view, WebResourceRequest request,
                                         WebResourceError error) {
                 if (request.isForMainFrame()) {
@@ -186,6 +218,24 @@ public final class MainActivity extends Activity {
             }
         });
         setContentView(website);
+        loadBundledApp();
+    }
+
+    private void attachAppBridges() {
+        if (website == null) return;
+        website.addJavascriptInterface(new WebAppBridge(), "CyberWiseApi");
+        website.addJavascriptInterface(new OfflineBridge(), "CyberWiseNative");
+    }
+
+    private boolean isOnlineWebsite(Uri uri) {
+        return uri != null
+                && "https".equalsIgnoreCase(uri.getScheme())
+                && ONLINE_WEBSITE_HOST.equalsIgnoreCase(uri.getHost())
+                && uri.getPort() == -1;
+    }
+
+    private void loadBundledApp() {
+        if (website == null) return;
         try {
             website.loadDataWithBaseURL("https://" + APP_ASSET_HOST + "/",
                     readAsset("app.html"), "text/html", "UTF-8", null);
@@ -194,6 +244,38 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, "CyberWise app content could not be loaded.",
                     Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void openOnlineWebsite(String apiToken) {
+        if (apiToken == null || !apiToken.matches("[A-Za-z0-9_-]{43}")) {
+            Log.w("CyberWise", "Refused an invalid online website session token.");
+            return;
+        }
+        runOnUiThread(() -> {
+            if (website == null) return;
+            website.removeJavascriptInterface("CyberWiseApi");
+            website.removeJavascriptInterface("CyberWiseNative");
+            onlineLogoutPending = false;
+            onlineWebsiteEntryPending = true;
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Authorization", "Bearer " + apiToken);
+            website.loadUrl(ApiClient.BASE_URL + "/api/v1/auth/web-session", headers);
+        });
+    }
+
+    private void finishOnlineWebsiteSession() {
+        onlineLogoutPending = false;
+        onlineWebsiteEntryPending = false;
+        preferences.edit()
+                .remove(WEB_API_TOKEN_KEY)
+                .remove(WEB_API_USER_KEY)
+                .remove(TOKEN_KEY)
+                .apply();
+        token = null;
+        currentUser = null;
+        website.clearHistory();
+        attachAppBridges();
+        loadBundledApp();
     }
 
     @Override
@@ -471,6 +553,11 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public void clearSession() {
             preferences.edit().remove(WEB_API_TOKEN_KEY).remove(WEB_API_USER_KEY).apply();
+        }
+
+        @JavascriptInterface
+        public void openOnlineWebsite(String apiToken) {
+            MainActivity.this.openOnlineWebsite(apiToken);
         }
 
         @JavascriptInterface

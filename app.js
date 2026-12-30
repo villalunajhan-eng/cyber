@@ -290,6 +290,14 @@ const created=await createAccount({full_name:fullName,email,username,password_ha
   if(user.role!=='user')throw new ApiError(403,'Administrator accounts use the admin website.');
   const session=createApiSession(user.id);activity(user.id,'login','Signed in from the Android app');sendJson(res,200,{token:session.token,expires_at:session.expiresAt,user:apiPublicUser(user)});return;
  }
+ if(path==='/api/v1/auth/web-session'&&method==='GET'){
+  const user=apiUser(req),secure=process.env.NODE_ENV==='production'?'; Secure':'';
+  if(!user||user.role!=='user'){
+   res.writeHead(303,{'Location':'/login?app-auth=expired','Cache-Control':'no-store','Set-Cookie':['cw_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'+secure,'cw_csrf=; SameSite=Lax; Path=/; Max-Age=0'+secure]});res.end();return;
+  }
+  const csrf=randomBytes(20).toString('hex'),maxAge=API_SESSION_SECONDS;
+  res.writeHead(303,{'Location':'/dashboard','Cache-Control':'no-store','Set-Cookie':[`cw_csrf=${csrf}; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`,`cw_session=${encodeURIComponent(sign(user.id,maxAge))}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`]});res.end();return;
+ }
  if(path==='/api/v1/auth/demo'&&method==='POST'){
   let user=one("SELECT * FROM users WHERE email='demo-learner@cyberwise.local'");if(!user){run("INSERT INTO users(full_name,email,username,password_hash,role,status) VALUES('Demo Learner','demo-learner@cyberwise.local','demo_learner',?,'user','active')",hash(randomBytes(32).toString('hex')));user=one("SELECT * FROM users WHERE email='demo-learner@cyberwise.local'");}
   if(!user||user.role!=='user'||user.status!=='active')throw new ApiError(403,'Demo access is currently unavailable.');

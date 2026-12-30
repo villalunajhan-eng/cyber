@@ -215,6 +215,26 @@ test('native API shares learner data with the website and protects quiz answers'
     Authorization: `Bearer ${session.token}`,
     'Content-Type': 'application/json'
   };
+  const websiteSession = await fetch(`${baseUrl}/api/v1/auth/web-session`, {
+    headers: { Authorization: `Bearer ${session.token}` },
+    redirect: 'manual'
+  });
+  assert.equal(websiteSession.status, 303);
+  assert.equal(websiteSession.headers.get('location'), '/dashboard');
+  const websiteCookies = websiteSession.headers.getSetCookie();
+  assert.equal(websiteCookies.length, 2);
+  const websiteDashboard = await fetch(`${baseUrl}/dashboard`, {
+    headers: { Cookie: websiteCookies.map(cookie => cookie.split(';', 1)[0]).join('; ') }
+  });
+  assert.equal(websiteDashboard.status, 200);
+
+  const expiredWebsiteSession = await fetch(`${baseUrl}/api/v1/auth/web-session`, {
+    headers: { Authorization: 'Bearer invalid' },
+    redirect: 'manual'
+  });
+  assert.equal(expiredWebsiteSession.status, 303);
+  assert.equal(expiredWebsiteSession.headers.get('location'), '/login?app-auth=expired');
+
   const languageUpdate = await fetch(`${baseUrl}/api/v1/profile/language`, {
     method: 'PATCH',
     headers,

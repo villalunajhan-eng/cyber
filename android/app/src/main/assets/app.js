@@ -580,6 +580,9 @@
 
   async function render() {
     const thisPage = ++pageVersion;
+    const language = user()?.language === 'tl' ? 'tl' : 'en';
+    document.documentElement.lang = language === 'tl' ? 'tl-PH' : 'en';
+    document.documentElement.dataset.language = language;
     const path = location.pathname.replace(/\/+$/, '') || '/';
     if (path === '/' && user()) {
       history.replaceState(null, '', '/dashboard');
@@ -711,6 +714,10 @@
       }
       session = { ...response, offline: false };
       offlineMode = false;
+      if (typeof nativeApi.openOnlineWebsite === 'function') {
+        nativeApi.openOnlineWebsite(response.token);
+        return;
+      }
       history.pushState(null, '', '/dashboard');
       await render();
     } else if (form.dataset.form === 'quiz') {
@@ -841,6 +848,9 @@
   const initialPath = location.pathname === '/assets/' ? '/' : location.pathname + location.search;
   history.replaceState(null, '', session && initialPath === '/' ? '/dashboard' : initialPath);
   if (sessionError) app.innerHTML = errorPage(sessionError);
+  else if (session?.token && typeof nativeApi?.openOnlineWebsite === 'function') {
+    nativeApi.openOnlineWebsite(session.token);
+  }
   else {
     render();
   }

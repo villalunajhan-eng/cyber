@@ -27,6 +27,7 @@ async function createAppHarness(initialUser = null, initialPath = '/', initialSe
     insertAdjacentHTML: (_position, value) => { app.innerHTML += value; },
   };
   const body = { className: '' };
+  const documentElement = { lang: 'en', dataset: {} };
   const window = {
     addEventListener: (name, handler) => handlers.set(`window:${name}`, handler),
     CyberWiseViews: {
@@ -82,6 +83,7 @@ async function createAppHarness(initialUser = null, initialPath = '/', initialSe
     window,
     document: {
       body,
+      documentElement,
       getElementById: () => app,
     },
     location,
@@ -105,7 +107,7 @@ async function createAppHarness(initialUser = null, initialPath = '/', initialSe
   };
   vm.runInNewContext(script, context, { filename: 'android/app/src/main/assets/app.js' });
   await new Promise((resolve) => setImmediate(resolve));
-  return { app, body, handlers, location, window, attempts, get localUser() { return localUser; } };
+  return { app, body, documentElement, handlers, location, window, attempts, get localUser() { return localUser; } };
 }
 
 test('start page uses the website splash without rendering the old landing hero', async () => {
@@ -259,6 +261,8 @@ test('offline Android quizzes use bundled Tagalog question and choice text when 
   });
   const quiz = await harness.window.CyberWiseApp.request('GET', '/api/v1/quizzes/1');
   const bundledQuestion = JSON.parse(await readFile(courseContentUrl, 'utf8')).levels[0].questions[0];
+  assert.equal(harness.documentElement.lang, 'tl-PH');
+  assert.equal(harness.documentElement.dataset.language, 'tl');
   assert.equal(quiz.questions[0].question, bundledQuestion.questionTl);
   assert.deepEqual(quiz.questions[0].choices, bundledQuestion.choicesTl);
 });
