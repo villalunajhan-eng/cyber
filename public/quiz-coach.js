@@ -1062,9 +1062,12 @@
       answerSpeechGateChanged = () => refreshQuestionControls();
       refreshQuestionControls = () => {
         const active = fieldsets[currentQuestion];
-        const answered = completedAnswers.has(active);
-        nextButton.hidden = !answered || answerSpeechPending || pendingChecks.has(active);
-        nextButton.disabled = !answered || answerSpeechPending || pendingChecks.has(active);
+        const canAdvance = currentQuestion < fieldsets.length - 1
+          && completedAnswers.has(active)
+          && !answerSpeechPending
+          && !pendingChecks.has(active);
+        nextButton.hidden = !canAdvance;
+        nextButton.disabled = !canAdvance;
         submitButton.disabled = fieldsets.some((fieldset) => !completedAnswers.has(fieldset));
       };
       function showQuestion(index, moveFocus) {
