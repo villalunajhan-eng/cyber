@@ -925,11 +925,6 @@
           if (pendingChecks.get(fieldset) !== request
             || fieldset.querySelector('input[type="radio"]:checked')?.value !== request.answer) return;
         }
-        if (!result.isCorrect && correctLetter) {
-          fieldset.querySelector(`.choice input[value="${correctLetter}"]`)
-            ?.closest('.choice')
-            ?.classList.add('is-correct-answer');
-        }
         const reaction = result.isCorrect ? 'correct' : 'incorrect';
         const isTagalog = isTagalogLocale();
         const alreadyTranslated = isTagalog
@@ -944,6 +939,11 @@
         const correctChoice = correctLetter
           ? fieldset.querySelector(`.choice input[value="${correctLetter}"]`)?.parentElement?.textContent.trim() || result.correctAnswer
           : result.correctAnswer;
+        if (!result.isCorrect && correctLetter) {
+          fieldset.querySelector(`.choice input[value="${correctLetter}"]`)
+            ?.closest('.choice')
+            ?.classList.add('is-correct-answer');
+        }
         const feedbackSequence = ++answerFeedbackSequence;
         answerFeedbackTitle.textContent = result.isCorrect
           ? (isTagalog ? 'Tama ang sagot!' : 'Answer explanation')
