@@ -149,14 +149,14 @@
 
   function mouthForRhubarbShape(shape) {
     return ({
-      A: 0,
-      B: 5,
+      A: 5,
+      B: 2,
       C: 2,
-      D: 3,
-      E: 1,
+      D: 1,
+      E: 3,
       F: 4,
-      G: 1,
-      H: 1,
+      G: 2,
+      H: 2,
       X: 0,
     })[shape] ?? 0;
   }
@@ -302,13 +302,14 @@
 
   function mouthForWord(word) {
     const lower = word.toLowerCase();
-    if (/^[fv]/.test(lower)) return 4;
-    if (/^(th|[ldt])/.test(lower)) return 5;
+    if (/^[mbp]/.test(lower)) return 5;
+    if (/^(th|[fvldt])/.test(lower)) return 2;
     const vowel = lower.match(/ay|ai|aw|au|ow|ou|oi|oy|ee|ea|oo|[aeiou]/)?.[0];
     if (!vowel) return 0;
     if (['e', 'ee', 'ea', 'i', 'ay', 'ai', 'oi', 'oy'].includes(vowel)) return 2;
-    if (['o', 'oo', 'u', 'ow', 'ou', 'aw', 'au'].includes(vowel)) return 1;
-    if (vowel === 'a') return 3;
+    if (['oo', 'u', 'ow', 'ou'].includes(vowel)) return 4;
+    if (['o', 'aw', 'au'].includes(vowel)) return 3;
+    if (vowel === 'a') return 1;
     return 0;
   }
 
