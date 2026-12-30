@@ -812,6 +812,28 @@ body.auth-body:has(form[action="/login"]) form[action="/demo-login"] button:afte
  .member-body:not(.learner-body) .pvp-options article>a,.member-body:not(.learner-body) .pvp-options .pvp-coming{grid-column:auto;grid-row:auto}
 
 }
+
+.pvp-game{margin-top:12px}
+.pvp-game-status{min-height:1.2em;margin:8px 0 0!important;color:#6b7b65!important;font-size:.66rem!important}
+.pvp-game [hidden]{display:none!important}
+.pvp-game-cancel,.pvp-match-forfeit{margin-top:8px;padding:7px 10px;border:1px solid #d8e4d1;border-radius:9px;background:#fff;color:#71816b;font-size:.63rem;font-weight:750;cursor:pointer}
+.pvp-match-panel{margin-top:12px;padding:13px;border:1px solid #dce9d5;border-radius:14px;background:#ffffffd9}
+.pvp-match-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pvp-match-heading>div:first-child{display:flex;align-items:center;gap:8px;color:#729064;font-size:.56rem;font-weight:850;letter-spacing:.07em}
+.pvp-match-heading>div:first-child strong{padding:5px 8px;border-radius:99px;background:#eff7e9;color:#477b37;font-size:.67rem;letter-spacing:0}
+.pvp-match-scores{display:flex;align-items:center;gap:6px;color:#477b37;font-size:.62rem;font-weight:800}
+.pvp-match-scores b{color:#9aaa91;font-size:.52rem}
+.pvp-match-opponent{margin:10px 0 5px!important;color:#84927d!important;font-size:.6rem!important}
+.pvp-match-panel h3{margin:0 0 10px;color:#2e482e;font-size:.86rem;line-height:1.45}
+.pvp-match-choices{display:grid;gap:6px}
+.pvp-match-choices .pvp-answer-choice{padding:9px 10px;border:1px solid #dce8d6;border-radius:9px;background:#fff;color:#435b3f;text-align:left;font-size:.65rem;line-height:1.4;cursor:pointer}
+.pvp-match-choices .pvp-answer-choice:hover:not(:disabled){border-color:#85b975;background:#f4faef}
+.pvp-match-choices .pvp-answer-choice:disabled{opacity:.68;cursor:default}
+.pvp-match-feedback{margin:8px 0 0!important;color:#75856e!important;font-size:.6rem!important}
+.pvp-match-forfeit{color:#a05b55}
+.pvp-match-result{margin-top:10px;padding:10px;border-radius:10px;background:#eff7e9;color:#386b31;font-size:.73rem;font-weight:800;line-height:1.5}
+@media(max-width:560px){.pvp-match-heading{align-items:flex-start;flex-direction:column}.pvp-match-scores{width:100%;justify-content:space-between}}
+@media(max-width:760px){.member-body:not(.learner-body) .pvp-options .pvp-mode-duel{display:block}.member-body:not(.learner-body) .pvp-mode-duel .pvp-mode-index,.member-body:not(.learner-body) .pvp-mode-duel h2,.member-body:not(.learner-body) .pvp-mode-duel .pvp-mode-description,.member-body:not(.learner-body) .pvp-mode-duel .pvp-mode-details,.member-body:not(.learner-body) .pvp-mode-duel .pvp-game{grid-column:auto;grid-row:auto}}
 .pvp-leaderboard{margin-top:16px;padding:20px;border:1px solid #dfead8;border-radius:20px;background:linear-gradient(145deg,#fff,#f8fcf4);box-shadow:0 10px 28px #3154290b}
 .pvp-leaderboard-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
 .pvp-leaderboard-heading .learner-kicker{margin:0 0 4px;color:#65974f;font-size:.59rem}

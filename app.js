@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS results(id INTEGER PRIMARY KEY, user_id INTEGER NOT N
 CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE SET NULL, type TEXT NOT NULL, description TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS user_achievements(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, achievement_key TEXT NOT NULL, earned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_id,achievement_key));
 CREATE TABLE IF NOT EXISTS pvp_matches(id INTEGER PRIMARY KEY, player_one_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, player_two_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, winner_id INTEGER REFERENCES users(id) ON DELETE SET NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','completed','draw','cancelled')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, completed_at TEXT, CHECK(player_one_id<>player_two_id), CHECK(winner_id IS NULL OR winner_id=player_one_id OR winner_id=player_two_id));
+CREATE TABLE IF NOT EXISTS pvp_queue(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, joined_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS pvp_match_questions(match_id INTEGER NOT NULL REFERENCES pvp_matches(id) ON DELETE CASCADE, question_number INTEGER NOT NULL, question_key TEXT NOT NULL, question TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, c TEXT NOT NULL, d TEXT NOT NULL, correct TEXT NOT NULL CHECK(correct IN ('A','B','C','D')), category TEXT NOT NULL, PRIMARY KEY(match_id,question_number));
+CREATE TABLE IF NOT EXISTS pvp_match_answers(match_id INTEGER NOT NULL, question_number INTEGER NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, answer TEXT NOT NULL CHECK(answer IN ('A','B','C','D')), is_correct INTEGER NOT NULL CHECK(is_correct IN (0,1)), PRIMARY KEY(match_id,question_number,user_id), FOREIGN KEY(match_id,question_number) REFERENCES pvp_match_questions(match_id,question_number) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS pvp_matches_leaderboard ON pvp_matches(status,winner_id);`);
 if(!db.prepare('PRAGMA table_info(users)').all().some(column=>column.name==='avatar_id'))db.exec("ALTER TABLE users ADD COLUMN avatar_id TEXT NOT NULL DEFAULT 'civilian'");
 if(!db.prepare('PRAGMA table_info(users)').all().some(column=>column.name==='language'))db.exec("ALTER TABLE users ADD COLUMN language TEXT NOT NULL DEFAULT 'en'");
@@ -45,8 +48,12 @@ if(!db.prepare('PRAGMA table_info(news)').all().some(column=>column.name==='topi
 if(!db.prepare('PRAGMA table_info(news)').all().some(column=>column.name==='video_url'))db.exec("ALTER TABLE news ADD COLUMN video_url TEXT NOT NULL DEFAULT ''");
 if(!db.prepare('PRAGMA table_info(news)').all().some(column=>column.name==='slug'))db.exec('ALTER TABLE news ADD COLUMN slug TEXT');
 if(!db.prepare('PRAGMA table_info(news)').all().some(column=>column.name==='published_at'))db.exec('ALTER TABLE news ADD COLUMN published_at TEXT');
+for(const [name,definition] of [['player_one_score','INTEGER NOT NULL DEFAULT 0'],['player_two_score','INTEGER NOT NULL DEFAULT 0'],['player_one_xp','INTEGER NOT NULL DEFAULT 0'],['player_two_xp','INTEGER NOT NULL DEFAULT 0'],['current_round','INTEGER NOT NULL DEFAULT 1'],['round_started_at','INTEGER'],['round_ends_at','INTEGER']]){
+ if(!db.prepare('PRAGMA table_info(pvp_matches)').all().some(column=>column.name===name))db.exec(`ALTER TABLE pvp_matches ADD COLUMN ${name} ${definition}`);
+}
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS news_slug ON news(slug) WHERE slug IS NOT NULL');
 db.exec('CREATE INDEX IF NOT EXISTS news_latest ON news(status,published_at,publication_date,id)');
+db.exec('CREATE INDEX IF NOT EXISTS pvp_queue_joined ON pvp_queue(joined_at)');
 function seedNewsBriefings(){for(const item of NEWS_BRIEFINGS){const existing=one('SELECT id FROM news WHERE slug=?',item.slug);if(existing){if(item.slug==='ransomware-lockouts')run('UPDATE news SET video_url=? WHERE id=? AND video_url=?',item.video_url,existing.id,'https://www.youtube.com/watch?v=x56I1ac2xuo');continue;}run('INSERT INTO news(title,description,content,source_name,source_url,image,publication_date,status,topic,video_url,slug) VALUES(?,?,?,?,?,?,?,?,?,?,?)',item.title,item.description,item.content,item.source_name,item.source_url,item.image||'',item.publication_date,'published',item.topic,item.video_url||'',item.slug);}}
 function sqliteAccount(account){
  const user={id:account.localId,full_name:account.full_name,email:account.email,username:account.username,password_hash:account.password_hash,role:account.role||'user',status:account.status||'active',avatar_id:account.avatar_id||'civilian',language:account.language==='tl'?'tl':'en',created_at:account.created_at||new Date().toISOString()};
@@ -130,7 +137,7 @@ async function refreshLatestCyberNews(){
  console.log(`Refreshed ${result.items.length} cybercrime headlines from ${result.sources.join(', ')}.`);
 }
 const ACHIEVEMENTS=[['first_quiz','First Steps','Complete your first quiz.','/achievement-first-steps.png'],['sharp_eye','Sharp Eye','Score 80% or higher on a quiz.','/achievement-sharp-eye.png'],['perfect_score','Perfect Signal','Get every answer right in a quiz.','/achievement-perfect-signal.png'],['five_quizzes','Practice Pro','Complete five quizzes.','/achievement-practice-pro.jpeg'],['three_topics','Knowledge Collector','Complete quizzes on three different topics.','/achievement-knowledge-collector.jpeg'],['level_five','Rising Star','Reach Level 5.','/achievement-rising-star.svg'],['ten_quizzes','Quiz Marathon','Complete ten quizzes.','/achievement-quiz-marathon.svg'],['five_topics','Topic Explorer','Complete quizzes in five different topics.','/achievement-topic-explorer.svg'],['steady_signal','Steady Signal','Average 80% or higher across five quizzes.','/achievement-steady-signal.svg'],['cyberwise_champion','CyberWise Champion','Earn 500 XP.','/achievement-cyberwise-champion.svg']];
-function learnerProgress(userId){const totals=one('SELECT count(*) attempts,coalesce(sum(r.correct),0) correct,coalesce(sum(r.total),0) questions,round(avg(r.percentage)) average,coalesce(sum(CASE WHEN z.course_level IS NULL THEN r.correct ELSE 0 END),0) xp_correct FROM results r JOIN quizzes z ON z.id=r.quiz_id WHERE r.user_id=?',userId),courseXp=one('SELECT coalesce(sum(xp_awarded),0) xp FROM user_course_levels WHERE user_id=?',userId).xp,xp=totals.xp_correct*XP_PER_CORRECT_ANSWER+courseXp,level=Math.floor(xp/XP_PER_LEVEL)+1,earned=new Set(q('SELECT achievement_key FROM user_achievements WHERE user_id=?',userId).map(x=>x.achievement_key));return {...totals,xp,level,levelXp:xp%XP_PER_LEVEL,nextLevelXp:XP_PER_LEVEL-(xp%XP_PER_LEVEL),uniqueQuizzes:one('SELECT count(DISTINCT quiz_id) n FROM results WHERE user_id=?',userId).n,earned};}
+function learnerProgress(userId){const totals=one('SELECT count(*) attempts,coalesce(sum(r.correct),0) correct,coalesce(sum(r.total),0) questions,round(avg(r.percentage)) average,coalesce(sum(CASE WHEN z.course_level IS NULL THEN r.correct ELSE 0 END),0) xp_correct FROM results r JOIN quizzes z ON z.id=r.quiz_id WHERE r.user_id=?',userId),courseXp=one('SELECT coalesce(sum(xp_awarded),0) xp FROM user_course_levels WHERE user_id=?',userId).xp,pvpXp=one("SELECT coalesce(sum(CASE WHEN player_one_id=? THEN player_one_xp ELSE player_two_xp END),0) xp FROM pvp_matches WHERE status IN ('completed','draw') AND (player_one_id=? OR player_two_id=?)",userId,userId,userId).xp,xp=totals.xp_correct*XP_PER_CORRECT_ANSWER+courseXp+pvpXp,level=Math.floor(xp/XP_PER_LEVEL)+1,earned=new Set(q('SELECT achievement_key FROM user_achievements WHERE user_id=?',userId).map(x=>x.achievement_key));return {...totals,pvpXp,xp,level,levelXp:xp%XP_PER_LEVEL,nextLevelXp:XP_PER_LEVEL-(xp%XP_PER_LEVEL),uniqueQuizzes:one('SELECT count(DISTINCT quiz_id) n FROM results WHERE user_id=?',userId).n,earned};}
 function courseProgress(userId){const completed=new Set(q('SELECT course_level FROM user_course_levels WHERE user_id=?',userId).map(row=>row.course_level));let unlockedLevel=1;while(completed.has(unlockedLevel))unlockedLevel++;return {completed,unlockedLevel};}
 function awardAchievements(userId){const p=learnerProgress(userId),perfect=one('SELECT count(*) n FROM results WHERE user_id=? AND total>0 AND correct=total',userId).n,sharp=one('SELECT count(*) n FROM results WHERE user_id=? AND percentage>=80',userId).n,topics=one('SELECT count(DISTINCT q.category) n FROM results r JOIN questions q ON q.quiz_id=r.quiz_id WHERE r.user_id=?',userId).n,checks=[['first_quiz',p.attempts>0],['sharp_eye',sharp>0],['perfect_score',perfect>0],['five_quizzes',p.attempts>=5],['three_topics',topics>=3],['level_five',p.level>=5],['ten_quizzes',p.attempts>=10],['five_topics',topics>=5],['steady_signal',p.attempts>=5&&(p.average||0)>=80],['cyberwise_champion',p.xp>=500]];for(const [key,ok] of checks)if(ok)run('INSERT OR IGNORE INTO user_achievements(user_id,achievement_key) VALUES(?,?)',userId,key);}
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -153,7 +160,7 @@ const learnerBottomNav=`<nav class="dashboard-home-nav" aria-label="Dashboard na
  const admin=user?.role==='admin',userMember=user?.role==='user',bodyClass=admin?'admin-body':userMember?(learnerHome?'member-body learner-body':'member-body'):'';
  const dashboardTopbar=`<header class="dashboard-topbar">${logo}<div class="dashboard-account-actions"><a class="nav-quiz" href="/pvp">Challenges </a><span class="navuser">${esc(user?.full_name||'')}</span>${logout}</div></header>`;
  const pageNav=title==='Start learning'?'':bottomNavPage?learnerBottomNav:nav;
- return `<!doctype html><html lang="${user?.language==='tl'?'tl-PH':'en'}" data-language="${user?(user.language==='tl'?'tl':'en'):''}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f8ef"><title>${esc(title)} · CyberWise</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/cyberwise.css?v=quiz-kokoro-rhubarb-v1"></head><body class="${bodyClass}">${pageNav}${title==='Start learning'?'<section class="start-learning-overlay"><p class="start-overlay-kicker">WELCOME TO CYBERWISE</p><h1>Learn about cybercrime</h1><p>Spot scams, understand online threats, and learn safer habits.</p><a href="/register">Start learning</a><a class="start-learning-account-login" href="/login">Already have an account? Log In</a></section>':''}<div class="app-frame ${title==='Start learning'?'start-learning-page':admin?'admin-app':learnerHome?'learner-app':''}"><main>${flash?`<div class="flash">${esc(flash)}</div>`:''}${body}${body.includes('class="quiz-form"')||body.includes('class="result"')?'<script src="/rive.js?v=rive-2.59" defer></script><script src="/quiz-coach.js?v=quiz-mascot-lipsync-v4" defer></script>':''}${body.includes('class="login-arrival"')||body.includes('class="dash-guardian"')?'<script src="/welcome.js?v=dashboard-refresh-v1" defer></script>':''}</main></div><script src="/language.js?v=language-v1" defer></script></body></html>`;
+ return `<!doctype html><html lang="${user?.language==='tl'?'tl-PH':'en'}" data-language="${user?(user.language==='tl'?'tl':'en'):''}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f8ef"><title>${esc(title)} · CyberWise</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/cyberwise.css?v=pvp-match-v1"></head><body class="${bodyClass}">${pageNav}${title==='Start learning'?'<section class="start-learning-overlay"><p class="start-overlay-kicker">WELCOME TO CYBERWISE</p><h1>Learn about cybercrime</h1><p>Spot scams, understand online threats, and learn safer habits.</p><a href="/register">Start learning</a><a class="start-learning-account-login" href="/login">Already have an account? Log In</a></section>':''}<div class="app-frame ${title==='Start learning'?'start-learning-page':admin?'admin-app':learnerHome?'learner-app':''}"><main>${flash?`<div class="flash">${esc(flash)}</div>`:''}${body}${body.includes('data-pvp-match')?'<script src="/pvp.js?v=pvp-match-v1" defer></script>':''}${body.includes('class="quiz-form"')||body.includes('class="result"')?'<script src="/rive.js?v=rive-2.59" defer></script><script src="/quiz-coach.js?v=quiz-mascot-lipsync-v4" defer></script>':''}${body.includes('class="login-arrival"')||body.includes('class="dash-guardian"')?'<script src="/welcome.js?v=dashboard-refresh-v1" defer></script>':''}</main></div><script src="/language.js?v=language-v1" defer></script></body></html>`;
 }
 function layout(req,title,body,flash=''){let u=currentUser(req);if(u)u.csrf=tokenFor(req);return pageV2(title,body,u,flash)}
 function tokenFor(req){return req._csrf ||= randomBytes(20).toString('hex');}
@@ -225,7 +232,7 @@ async function makeQuizSpeechClip(userId,rawText,language,voiceoverKey){
 }
 const API_SESSION_SECONDS=30*24*60*60;
 const apiTokenHash=token=>createHash('sha256').update(token).digest('hex');
-function createApiSession(userId){const token=randomBytes(32).toString('base64url'),expiresAt=Math.floor(Date.now()/1000)+API_SESSION_SECONDS;run('DELETE FROM api_sessions WHERE expires_at<=?',Math.floor(Date.now()/1000));run('INSERT INTO api_sessions(token_hash,user_id,expires_at) VALUES(?,?,?)',apiTokenHash(token),userId,expiresAt);return {token,expiresAt};}
+function createApiSession(userId,lifetime=API_SESSION_SECONDS){const token=randomBytes(32).toString('base64url'),expiresAt=Math.floor(Date.now()/1000)+lifetime;run('DELETE FROM api_sessions WHERE expires_at<=?',Math.floor(Date.now()/1000));run('INSERT INTO api_sessions(token_hash,user_id,expires_at) VALUES(?,?,?)',apiTokenHash(token),userId,expiresAt);return {token,expiresAt};}
 function apiUser(req){const match=/^Bearer\s+([A-Za-z0-9_-]+)$/.exec(req.headers.authorization||'');if(!match)return null;return one("SELECT u.id,u.full_name,u.email,u.username,u.role,u.status,u.avatar_id,u.language FROM api_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.status='active'",apiTokenHash(match[1]),Math.floor(Date.now()/1000))||null;}
 function requireApiLearner(req){const user=apiUser(req);if(!user)throw new ApiError(401,'Sign in to continue.');if(user.role!=='user')throw new ApiError(403,'Administrator accounts use the admin website.');return user;}
 function apiPublicUser(user){const index=PROFILE_AVATARS.findIndex(([id])=>id===user.avatar_id);return {id:user.id,full_name:user.full_name,email:user.email,username:user.username,avatar_id:user.avatar_id,language:user.language==='tl'?'tl':'en',avatar_image:`/avatar-${String(index<0?1:index+1).padStart(2,'0')}.png`};}
@@ -246,6 +253,96 @@ function apiQuiz(id,userId,includeAnswers=false){
  if(quiz.course_level&&userId&&quiz.course_level>courseProgress(userId).unlockedLevel)throw new ApiError(403,'Complete the previous course level first.');
  const questions=q(`SELECT id,api_key,version,question,a,b,c,d${includeAnswers?',correct,explanation,explanation_tl':''},category FROM questions WHERE quiz_id=? ORDER BY id`,id);if(!questions.length)throw new ApiError(404,'Quiz has no available questions.');
  return {quiz,questions};
+}
+const PVP_QUESTION_COUNT=5,PVP_ROUND_SECONDS=15,PVP_CORRECT_XP=10,PVP_WIN_XP=20,PVP_QUEUE_TTL_MS=120000;
+run("UPDATE pvp_matches SET status='cancelled',completed_at=CURRENT_TIMESTAMP WHERE status='pending' AND (SELECT count(*) FROM pvp_match_questions WHERE match_id=pvp_matches.id)<>?",PVP_QUESTION_COUNT);
+function activePvpMatch(userId){return one("SELECT * FROM pvp_matches WHERE status='pending' AND (player_one_id=? OR player_two_id=?) ORDER BY id DESC LIMIT 1",userId,userId);}
+function pvpQuestionCount(){return one("SELECT count(*) n FROM questions q JOIN quizzes z ON z.id=q.quiz_id WHERE z.status='published' AND z.course_level IS NOT NULL").n;}
+function advancePvpMatch(matchId,now=Date.now()){
+ let match=one('SELECT * FROM pvp_matches WHERE id=?',matchId);
+ while(match?.status==='pending'){
+  const answers=one('SELECT count(*) n FROM pvp_match_answers WHERE match_id=? AND question_number=?',matchId,match.current_round).n;
+  if(answers<2&&now<match.round_ends_at)break;
+  const nextStartedAt=answers===2?now:match.round_ends_at;
+  if(match.current_round>=PVP_QUESTION_COUNT){
+   const winnerId=match.player_one_score===match.player_two_score?null:match.player_one_score>match.player_two_score?match.player_one_id:match.player_two_id;
+   const playerOneXp=match.player_one_score*PVP_CORRECT_XP+(winnerId===match.player_one_id?PVP_WIN_XP:0),playerTwoXp=match.player_two_score*PVP_CORRECT_XP+(winnerId===match.player_two_id?PVP_WIN_XP:0);
+   db.exec('BEGIN');
+   try{run("UPDATE pvp_matches SET status=?,winner_id=?,player_one_xp=?,player_two_xp=?,completed_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'",winnerId?'completed':'draw',winnerId,playerOneXp,playerTwoXp,matchId);db.exec('COMMIT');}
+   catch(error){db.exec('ROLLBACK');throw error;}
+   activity(match.player_one_id,'pvp',winnerId===match.player_one_id?'Won a PvP match':winnerId?'Completed a PvP match':'Drew a PvP match');
+   activity(match.player_two_id,'pvp',winnerId===match.player_two_id?'Won a PvP match':winnerId?'Completed a PvP match':'Drew a PvP match');
+   awardAchievements(match.player_one_id);awardAchievements(match.player_two_id);
+   match=one('SELECT * FROM pvp_matches WHERE id=?',matchId);
+   break;
+  }
+  const nextRound=match.current_round+1;
+  run('UPDATE pvp_matches SET current_round=?,round_started_at=?,round_ends_at=? WHERE id=? AND status=?',nextRound,nextStartedAt,nextStartedAt+PVP_ROUND_SECONDS*1000,matchId,'pending');
+  match=one('SELECT * FROM pvp_matches WHERE id=?',matchId);
+ }
+ return match;
+}
+function matchPvpPlayers(userId){
+ const active=activePvpMatch(userId);
+ return active?advancePvpMatch(active.id):null;
+}
+function settleExpiredPvpMatches(){
+ const expired=q("SELECT id FROM pvp_matches WHERE status='pending' AND round_ends_at<=?",Date.now());
+ for(const match of expired)advancePvpMatch(match.id);
+}
+function publicPvpMatch(matchId,user){
+ const existing=one('SELECT * FROM pvp_matches WHERE id=? AND (player_one_id=? OR player_two_id=?)',matchId,user.id,user.id);
+ if(!existing)throw new ApiError(404,'PvP match not found.');
+ const match=advancePvpMatch(matchId),playerOne=match.player_one_id===user.id,opponentId=playerOne?match.player_two_id:match.player_one_id,opponent=one('SELECT username FROM users WHERE id=?',opponentId),score=playerOne?match.player_one_score:match.player_two_score,opponentScore=playerOne?match.player_two_score:match.player_one_score,playerXp=playerOne?match.player_one_xp:match.player_two_xp,opponentXp=playerOne?match.player_two_xp:match.player_one_xp;
+ let question=null,myAnswered=false,opponentAnswered=false;
+ if(match.status==='pending'){
+  const stored=one('SELECT question_key,question,a,b,c,d,category FROM pvp_match_questions WHERE match_id=? AND question_number=?',match.id,match.current_round);
+  if(stored){
+   const translated=courseQuestionByKey.get(stored.question_key),useTagalog=user.language==='tl'&&translated?.question_tl;
+   question={number:match.current_round,total:PVP_QUESTION_COUNT,text:useTagalog?translated.question_tl:stored.question,choices:useTagalog?translated.choices_tl:{A:stored.a,B:stored.b,C:stored.c,D:stored.d},category:stored.category};
+   myAnswered=Boolean(one('SELECT 1 found FROM pvp_match_answers WHERE match_id=? AND question_number=? AND user_id=?',match.id,match.current_round,user.id));
+   opponentAnswered=Boolean(one('SELECT 1 found FROM pvp_match_answers WHERE match_id=? AND question_number=? AND user_id=?',match.id,match.current_round,opponentId));
+  }
+ }
+ return {match_id:match.id,status:match.status,round:match.current_round,total_rounds:PVP_QUESTION_COUNT,round_started_at:match.round_started_at,round_ends_at:match.round_ends_at,player:{username:user.username,score,xp_earned:playerXp||score*PVP_CORRECT_XP,answered:myAnswered},opponent:{username:opponent.username,score:opponentScore,xp_earned:opponentXp||opponentScore*PVP_CORRECT_XP,answered:opponentAnswered},winner_id:match.winner_id,won:match.winner_id===user.id,question};
+}
+function pvpLeaderboardRows(){
+ let rank=0,previousXp=null,previousWins=null;
+ return q("SELECT u.id,u.username,coalesce(sum(CASE WHEN m.player_one_id=u.id THEN m.player_one_xp ELSE m.player_two_xp END),0) xp,coalesce(sum(CASE WHEN m.winner_id=u.id THEN 1 ELSE 0 END),0) wins FROM users u JOIN pvp_matches m ON (m.player_one_id=u.id OR m.player_two_id=u.id) AND m.status IN ('completed','draw') WHERE u.role='user' AND u.status='active' GROUP BY u.id ORDER BY xp DESC,wins DESC,u.username COLLATE NOCASE").map((player,index)=>{if(player.xp!==previousXp||player.wins!==previousWins)rank=index+1;previousXp=player.xp;previousWins=player.wins;return {...player,rank};});
+}
+function beginPvpMatch(playerOneId,playerTwoId){
+ const questions=q("SELECT questions.api_key,questions.question,questions.a,questions.b,questions.c,questions.d,questions.correct,questions.category FROM questions JOIN quizzes ON quizzes.id=questions.quiz_id WHERE quizzes.status='published' AND quizzes.course_level IS NOT NULL ORDER BY random() LIMIT ?",PVP_QUESTION_COUNT);
+ if(questions.length<PVP_QUESTION_COUNT)throw new ApiError(503,'PvP needs at least five published course questions.');
+ const now=Date.now();
+ db.exec('BEGIN');
+ try{
+  const inserted=run("INSERT INTO pvp_matches(player_one_id,player_two_id,status,current_round,round_started_at,round_ends_at) VALUES(?,?,'pending',1,?,?)",playerOneId,playerTwoId,now,now+PVP_ROUND_SECONDS*1000);
+  const matchId=Number(inserted.lastInsertRowid);
+  for(const [index,question] of questions.entries())run('INSERT INTO pvp_match_questions(match_id,question_number,question_key,question,a,b,c,d,correct,category) VALUES(?,?,?,?,?,?,?,?,?,?)',matchId,index+1,question.api_key,question.question,question.a,question.b,question.c,question.d,question.correct,question.category);
+  run('DELETE FROM pvp_queue WHERE user_id IN (?,?)',playerOneId,playerTwoId);
+  db.exec('COMMIT');
+  return matchId;
+ }catch(error){db.exec('ROLLBACK');throw error;}
+}
+function pvpQueueState(user){
+ const match=matchPvpPlayers(user.id);
+ if(match)return {state:'matched',match:publicPvpMatch(match.id,user)};
+ const queued=one('SELECT joined_at FROM pvp_queue WHERE user_id=?',user.id);
+ if(!queued)return {state:'idle'};
+ if(Date.now()-queued.joined_at>PVP_QUEUE_TTL_MS){run('DELETE FROM pvp_queue WHERE user_id=?',user.id);return {state:'idle'};}
+ return {state:'waiting',joined_at:queued.joined_at};
+}
+function joinPvpQueue(user){
+ run('DELETE FROM pvp_queue WHERE joined_at<?',Date.now()-PVP_QUEUE_TTL_MS);
+ const active=matchPvpPlayers(user.id);
+ if(active)return {state:'matched',match:publicPvpMatch(active.id,user)};
+ if(pvpQuestionCount()<PVP_QUESTION_COUNT)throw new ApiError(503,'PvP needs at least five published course questions.');
+ const queued=one('SELECT joined_at FROM pvp_queue WHERE user_id=?',user.id);
+ if(queued)return {state:'waiting',joined_at:queued.joined_at};
+ const opponent=one("SELECT queue.user_id FROM pvp_queue queue JOIN users u ON u.id=queue.user_id WHERE queue.user_id<>? AND queue.joined_at>=? AND u.role='user' AND u.status='active' AND NOT EXISTS(SELECT 1 FROM pvp_matches m WHERE m.status='pending' AND (m.player_one_id=queue.user_id OR m.player_two_id=queue.user_id)) ORDER BY random() LIMIT 1",user.id,Date.now()-PVP_QUEUE_TTL_MS);
+ if(!opponent){const joinedAt=Date.now();run('INSERT INTO pvp_queue(user_id,joined_at) VALUES(?,?)',user.id,joinedAt);return {state:'waiting',joined_at:joinedAt};}
+ const matchId=beginPvpMatch(opponent.user_id,user.id);
+ return {state:'matched',match:publicPvpMatch(matchId,user)};
 }
 function recordApiQuizResult(user,quiz,questions,answers,clientAttemptId=null){
  if(clientAttemptId){const existing=one('SELECT r.user_id,r.quiz_id,r.total,r.correct,r.percentage FROM results r WHERE r.client_attempt_id=?',clientAttemptId);if(existing){if(existing.user_id!==user.id||existing.quiz_id!==quiz.id)throw new ApiError(409,'Attempt ID is already associated with another submission.');const progress=apiProgress(user.id);return {quiz:{id:quiz.id,title:quiz.title,course_level:quiz.course_level},total:existing.total,correct:existing.correct,percentage:existing.percentage,xp_earned:0,level_cleared:Boolean(quiz.course_level&&existing.percentage>=COURSE_PASS_PERCENTAGE),newly_completed:false,unlocked_level:progress.course.unlockedLevel,total_levels:COURSE_LEVELS.length,pass_percentage:COURSE_PASS_PERCENTAGE,avatar_unlocks:[],review:[]};}}
@@ -414,11 +511,55 @@ const created=await createAccount({full_name:fullName,email,username,password_ha
   if(verify(next,account.password_hash))throw new ApiError(400,'Choose a password different from your current one.');
   run('UPDATE users SET password_hash=? WHERE id=?',hash(next),user.id);await persistMongoAccount(user.id);run('DELETE FROM api_sessions WHERE user_id=?',user.id);activity(user.id,'profile','Changed account password');sendJson(res,200,{ok:true,signed_out:true});return;
  }
+ if(path==='/api/v1/pvp/queue'&&method==='POST'){sendJson(res,200,joinPvpQueue(user));return;}
+ if(path==='/api/v1/pvp/queue'&&method==='GET'){sendJson(res,200,pvpQueueState(user));return;}
+ if(path==='/api/v1/pvp/queue'&&method==='DELETE'){
+  if(activePvpMatch(user.id))throw new ApiError(409,'You are already in a match.');
+  run('DELETE FROM pvp_queue WHERE user_id=?',user.id);sendJson(res,200,{state:'idle'});return;
+ }
+ match=path.match(/^\/api\/v1\/pvp\/matches\/(\d+)$/);
+ if(match&&method==='GET'){sendJson(res,200,publicPvpMatch(Number(match[1]),user));return;}
+ match=path.match(/^\/api\/v1\/pvp\/matches\/(\d+)\/answer$/);
+ if(match&&method==='POST'){
+  const matchId=Number(match[1]),current=one('SELECT * FROM pvp_matches WHERE id=? AND (player_one_id=? OR player_two_id=?)',matchId,user.id,user.id);
+  if(!current)throw new ApiError(404,'PvP match not found.');
+  let state=advancePvpMatch(matchId);
+  if(state.status!=='pending')throw new ApiError(409,'This PvP match has already ended.');
+  if(!Number.isSafeInteger(data.question_number)||data.question_number!==state.current_round)throw new ApiError(409,'That question is no longer active.');
+  if(!['A','B','C','D'].includes(data.answer))throw new ApiError(400,'Choose an answer from A to D.');
+  if(Date.now()>=state.round_ends_at){advancePvpMatch(matchId);throw new ApiError(409,'That question timed out.');}
+  const question=one('SELECT correct FROM pvp_match_questions WHERE match_id=? AND question_number=?',matchId,state.current_round);
+  const correct=question.correct===data.answer,playerOne=state.player_one_id===user.id,scoreColumn=playerOne?'player_one_score':'player_two_score';
+  db.exec('BEGIN');
+  try{
+   const inserted=run('INSERT OR IGNORE INTO pvp_match_answers(match_id,question_number,user_id,answer,is_correct) VALUES(?,?,?,?,?)',matchId,state.current_round,user.id,data.answer,correct?1:0);
+   if(!inserted.changes)throw new ApiError(409,'You already answered this question.');
+   if(correct)run(`UPDATE pvp_matches SET ${scoreColumn}=${scoreColumn}+1 WHERE id=? AND status='pending' AND current_round=?`,matchId,state.current_round);
+   db.exec('COMMIT');
+  }catch(error){db.exec('ROLLBACK');throw error;}
+  advancePvpMatch(matchId);sendJson(res,200,publicPvpMatch(matchId,user));return;
+ }
+ match=path.match(/^\/api\/v1\/pvp\/matches\/(\d+)\/forfeit$/);
+ if(match&&method==='POST'){
+  const matchId=Number(match[1]),state=one('SELECT * FROM pvp_matches WHERE id=? AND (player_one_id=? OR player_two_id=?)',matchId,user.id,user.id);
+  if(!state)throw new ApiError(404,'PvP match not found.');
+  const current=advancePvpMatch(matchId);
+  if(current.status==='pending'){
+   const winnerId=current.player_one_id===user.id?current.player_two_id:current.player_one_id,playerOneXp=current.player_one_score*PVP_CORRECT_XP+(winnerId===current.player_one_id?PVP_WIN_XP:0),playerTwoXp=current.player_two_score*PVP_CORRECT_XP+(winnerId===current.player_two_id?PVP_WIN_XP:0);
+   db.exec('BEGIN');
+   try{run("UPDATE pvp_matches SET status='completed',winner_id=?,player_one_xp=?,player_two_xp=?,completed_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'",winnerId,playerOneXp,playerTwoXp,matchId);db.exec('COMMIT');}
+   catch(error){db.exec('ROLLBACK');throw error;}
+   activity(current.player_one_id,'pvp',winnerId===current.player_one_id?'Won a PvP match by forfeit':'Completed a PvP match');
+   activity(current.player_two_id,'pvp',winnerId===current.player_two_id?'Won a PvP match by forfeit':'Completed a PvP match');
+   awardAchievements(current.player_one_id);awardAchievements(current.player_two_id);
+  }
+  sendJson(res,200,publicPvpMatch(matchId,user));return;
+ }
  if(path==='/api/v1/pvp'&&method==='GET'){
-  const standings=q("SELECT u.id,u.username,count(m.id) wins FROM users u JOIN pvp_matches m ON m.winner_id=u.id AND m.status='completed' WHERE u.role='user' AND u.status='active' GROUP BY u.id ORDER BY wins DESC,u.username COLLATE NOCASE"),ownIndex=standings.findIndex(item=>item.id===user.id);
-  const rows=standings.slice(0,10).map((item,index)=>({rank:index?standings.slice(0,index+1).filter(other=>other.wins>=item.wins).length:1,username:item.username,wins:item.wins,is_you:item.id===user.id}));
+  const standings=pvpLeaderboardRows(),ownIndex=standings.findIndex(item=>item.id===user.id);
+  const rows=standings.slice(0,10).map(item=>({rank:item.rank,username:item.username,xp:item.xp,wins:item.wins,is_you:item.id===user.id}));
   const quizCount=one("SELECT count(*) n FROM quizzes z WHERE z.status='published' AND EXISTS(SELECT 1 FROM questions q WHERE q.quiz_id=z.id)").n,courseBank=one("SELECT count(DISTINCT z.course_level) levels,count(q.id) questions FROM quizzes z JOIN questions q ON q.quiz_id=z.id WHERE z.course_level IS NOT NULL AND z.status='published'");
-  sendJson(res,200,{available:false,leaderboard:rows,my_rank:ownIndex<0?null:ownIndex+1,my_wins:ownIndex<0?0:standings[ownIndex].wins,quiz_count:quizCount,course_bank:courseBank});return;
+  sendJson(res,200,{available:pvpQuestionCount()>=PVP_QUESTION_COUNT,questions_per_match:PVP_QUESTION_COUNT,seconds_per_question:PVP_ROUND_SECONDS,xp_per_correct:PVP_CORRECT_XP,winner_bonus:PVP_WIN_XP,leaderboard:rows,my_rank:ownIndex<0?null:standings[ownIndex].rank,my_xp:ownIndex<0?0:standings[ownIndex].xp,my_wins:ownIndex<0?0:standings[ownIndex].wins,quiz_count:quizCount,course_bank:courseBank});return;
  }
  throw new ApiError(404,'API route not found.');
 }
@@ -461,24 +602,13 @@ function quizCatalogPage(user){
   practice:regular,completedLevels:[...progress.completed],passPercentage:COURSE_PASS_PERCENTAGE,xpPerLevel:COURSE_LEVEL_XP
  });
 }
-function pvpLeaderboard(user){
- const standings=q("SELECT u.id,u.username,count(m.id) wins FROM users u JOIN pvp_matches m ON m.winner_id=u.id AND m.status='completed' WHERE u.role='user' AND u.status='active' GROUP BY u.id ORDER BY wins DESC,u.username COLLATE NOCASE");
- let rank=0,previousWins=null;
- const rows=standings.slice(0,10).map((player,index)=>{
-  if(player.wins!==previousWins){rank=index+1;previousWins=player.wins;}
-  return `<li class="pvp-rank-row ${player.id===user.id?'is-you':''}"><span class="pvp-rank-position">${String(rank).padStart(2,'0')}</span><div class="pvp-rank-identity"><strong>${esc(player.username)}</strong>${player.id===user.id?'<small>YOU</small>':''}</div><strong class="pvp-rank-wins">${player.wins}<small>${player.wins===1?'WIN':'WINS'}</small></strong></li>`;
- }).join('');
- const ownIndex=standings.findIndex(player=>player.id===user.id);
- const ownRank=ownIndex>=10?`<p class="pvp-rank-self">Your current place: <b>#${ownIndex+1}</b> · ${standings[ownIndex].wins} wins</p>`:'';
- return `<section class="pvp-leaderboard" id="pvp-leaderboard" aria-labelledby="pvp-leaderboard-title"><header class="pvp-leaderboard-heading"><div><p class="learner-kicker">ARENA STANDINGS</p><h2 id="pvp-leaderboard-title">PvP leaderboard</h2></div><span class="pvp-leaderboard-badge">RANKED BY WINS</span></header>${rows?`<ol class="pvp-rank-list" aria-label="Top PvP players">${rows}</ol>${ownRank}`:`<div class="pvp-leaderboard-empty" role="status"><span class="pvp-leaderboard-icon" aria-hidden="true">&#x2694;</span><div><b>The leaderboard starts with the first match</b><p>Complete PvP matches to earn wins and appear in the arena standings.</p></div><span class="pvp-coming">COMING SOON</span></div>`}</section>`;
-}
 function pvpChallengeMenu(user){
  const quizCount=one("SELECT count(*) n FROM quizzes z WHERE z.status='published' AND EXISTS(SELECT 1 FROM questions q WHERE q.quiz_id=z.id)").n,courseBank=one("SELECT count(DISTINCT z.course_level) levels,count(q.id) questions FROM quizzes z JOIN questions q ON q.quiz_id=z.id WHERE z.course_level IS NOT NULL AND z.status='published'");
- const standings=q("SELECT u.id,u.username,count(m.id) wins FROM users u JOIN pvp_matches m ON m.winner_id=u.id AND m.status='completed' WHERE u.role='user' AND u.status='active' GROUP BY u.id ORDER BY wins DESC,u.username COLLATE NOCASE");
- let rank=0,previousWins=null;
- const leaderboard=standings.slice(0,10).map((player,index)=>{if(player.wins!==previousWins){rank=index+1;previousWins=player.wins;}return {rank,username:player.username,wins:player.wins,is_you:player.id===user.id};});
+ const standings=pvpLeaderboardRows();
+ const leaderboard=standings.slice(0,10).map(player=>({rank:player.rank,username:player.username,xp:player.xp,wins:player.wins,is_you:player.id===user.id}));
  const ownIndex=standings.findIndex(player=>player.id===user.id);
- return globalThis.CyberWiseViews.challenge({quizCount,courseBank,leaderboard,myRank:ownIndex>=10?ownIndex+1:null,myWins:ownIndex>=10?standings[ownIndex].wins:0});
+ const apiToken=createApiSession(user.id,60*60).token;
+ return globalThis.CyberWiseViews.challenge({quizCount,courseBank,available:pvpQuestionCount()>=PVP_QUESTION_COUNT,apiToken,leaderboard,myRank:ownIndex>=10?standings[ownIndex].rank:null,myXp:ownIndex>=10?standings[ownIndex].xp:0,myWins:ownIndex>=10?standings[ownIndex].wins:0});
 }
 function startLearningV2(){return globalThis.CyberWiseViews.landing();}
 function publicScamsV2(req){
@@ -515,6 +645,7 @@ async function main(){
  await connectAccountStore(process.env.MONGODB_URI);
  await importLocalAccounts(q('SELECT id,full_name,email,username,password_hash,role,status,avatar_id,language,created_at FROM users').map(mongoAccountFields));
  startupReady=true;
+ const pvpTimer=setInterval(()=>{try{settleExpiredPvpMatches();}catch(error){console.error('PvP timed-round settlement failed:',error);}},1000);pvpTimer.unref();
  server.removeAllListeners('request');
  server.on('request',async(req,res)=>{
  if(req.url&&new URL(req.url,`http://${req.headers.host||'localhost'}`).pathname==='/healthz'){send(res,startupReady?200:503,'ok');return;}
@@ -530,6 +661,7 @@ if(path==='/profile.js'){res.writeHead(200,{'Content-Type':'text/javascript; cha
 if(path==='/achievements.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache'});res.end(readFileSync(join(process.cwd(),'public','achievements.js')));return;}
 if(path==='/quiz-coach.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache'});res.end(readFileSync(join(process.cwd(),'public','quiz-coach.js')));return;}
 if(path==='/news.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache'});res.end(readFileSync(join(process.cwd(),'public','news.js')));return;}
+if(path==='/pvp.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache'});res.end(readFileSync(join(process.cwd(),'public','pvp.js')));return;}
 if(path==='/untitled.riv'){res.writeHead(200,{'Content-Type':'application/octet-stream','Cache-Control':'public, max-age=86400','Access-Control-Allow-Origin':'*'});res.end(readFileSync(join(process.cwd(),'public','untitled.riv')));return;}
 if(path==='/rive.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'public, max-age=86400'});res.end(readFileSync(join(process.cwd(),'node_modules','@rive-app','canvas','rive.js')));return;}
 if(path==='/rive.wasm'||path==='/rive_fallback.wasm'){res.writeHead(200,{'Content-Type':'application/wasm','Cache-Control':'public, max-age=86400'});res.end(readFileSync(join(process.cwd(),'node_modules','@rive-app','canvas',path.slice(1)))) ;return;}

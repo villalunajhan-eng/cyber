@@ -73,10 +73,11 @@ before(async () => {
       throw new Error(`Test server exited during startup:\n${serverOutput}`);
     }
     try {
-      const response = await fetch(`${baseUrl}/api/v1/courses`, { signal: AbortSignal.timeout(1000) });
-      if (response.status === 401) {
+      const response = await fetch(`${baseUrl}/healthz`, { signal: AbortSignal.timeout(1000) });
+      if (response.status === 200) {
         return;
       }
+      await new Promise(resolve => setTimeout(resolve, 250));
     } catch {
       await new Promise(resolve => setTimeout(resolve, 250));
     }
@@ -323,9 +324,137 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.ok(result.review.every(answer => Object.hasOwn(answer, 'correct_answer')));
   const pvp = await fetch(`${baseUrl}/api/v1/pvp`, { headers });
   const standings = await pvp.json();
-  assert.equal(standings.available, false);
+  assert.equal(standings.available, true);
+  assert.equal(standings.questions_per_match, 5);
+  assert.equal(standings.seconds_per_question, 15);
   assert.ok(standings.quiz_count > 0);
   assert.ok(standings.course_bank.levels > 0);
+  const opponentRegistration = await fetch(`${baseUrl}/api/v1/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      full_name: 'PvP Test Opponent',
+      email: `pvp-${suffix}@example.test`,
+      username: `opponent_${suffix}`,
+      password: 'TestPassphrase2026',
+      confirm: 'TestPassphrase2026'
+    })
+  });
+  assert.equal(opponentRegistration.status, 201);
+  const opponentSession = await opponentRegistration.json();
+  const opponentHeaders = {
+    Authorization: `Bearer ${opponentSession.token}`,
+    'Content-Type': 'application/json'
+  };
+  const waitingResponse = await fetch(`${baseUrl}/api/v1/pvp/queue`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({})
+  });
+  assert.equal(waitingResponse.status, 200);
+  assert.equal((await waitingResponse.json()).state, 'waiting');
+  const pairedResponse = await fetch(`${baseUrl}/api/v1/pvp/queue`, {
+    method: 'POST',
+    headers: opponentHeaders,
+    body: JSON.stringify({})
+  });
+  assert.equal(pairedResponse.status, 200);
+  const paired = await pairedResponse.json();
+  assert.equal(paired.state, 'matched');
+  const matchId = paired.match.match_id;
+  assert.equal(paired.match.round, 1);
+  assert.equal(paired.match.total_rounds, 5);
+  assert.equal(Object.hasOwn(paired.match.question, 'correct_answer'), false);
+  const invalidAnswer = await fetch(`${baseUrl}/api/v1/pvp/matches/${matchId}/answer`, {
+    method: 'POST',
+    headers: opponentHeaders,
+    body: JSON.stringify({ question_number: 1, answer: 'Z' })
+  });
+  assert.equal(invalidAnswer.status, 400);
+  for (let round = 1; round <= 5; round++) {
+    const roundResponse = await fetch(`${baseUrl}/api/v1/pvp/matches/${matchId}`, { headers });
+    const currentMatch = await roundResponse.json();
+    assert.equal(currentMatch.round, round);
+    const courseQuestion = COURSE_LEVELS.flatMap(level => level.questions)
+      .find(question => question.question === currentMatch.question.text || question.question_tl === currentMatch.question.text);
+    assert.ok(courseQuestion, `Expected a course question for round ${round}`);
+    const firstAnswer = await fetch(`${baseUrl}/api/v1/pvp/matches/${matchId}/answer`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ question_number: round, answer: courseQuestion.correct })
+    });
+    assert.equal(firstAnswer.status, 200);
+    if (round === 1) {
+      const duplicateAnswer = await fetch(`${baseUrl}/api/v1/pvp/matches/${matchId}/answer`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ question_number: round, answer: courseQuestion.correct })
+      });
+      assert.equal(duplicateAnswer.status, 409);
+    }
+    const wrongChoice = ['A', 'B', 'C', 'D'].find(choice => choice !== courseQuestion.correct);
+    const secondAnswer = await fetch(`${baseUrl}/api/v1/pvp/matches/${matchId}/answer`, {
+      method: 'POST',
+      headers: opponentHeaders,
+      body: JSON.stringify({ question_number: round, answer: wrongChoice })
+    });
+    assert.equal(secondAnswer.status, 200);
+  }
+  const finalMatchResponse = await fetch(`${baseUrl}/api/v1/pvp/matches/${matchId}`, { headers });
+  const finalMatch = await finalMatchResponse.json();
+  assert.equal(finalMatch.status, 'completed');
+  assert.equal(finalMatch.won, true);
+  assert.equal(finalMatch.player.score, 5);
+  assert.equal(finalMatch.player.xp_earned, 70);
+  const activeChallenge = await fetch(`${baseUrl}/pvp`, {
+    headers: { Cookie: websiteCookies.map(cookie => cookie.split(';', 1)[0]).join('; ') }
+  });
+  const activeChallengeHtml = await activeChallenge.text();
+  assert.match(activeChallengeHtml, /data-pvp-match/);
+  assert.match(activeChallengeHtml, /Find a match/);
+  assert.match(activeChallengeHtml, /\/pvp\.js\?v=pvp-match-v1/);
+  const pvpScript = await fetch(`${baseUrl}/pvp.js`);
+  assert.equal(pvpScript.status, 200);
+  assert.match(await pvpScript.text(), /submitAnswer/);
+  const secondQueue = await fetch(`${baseUrl}/api/v1/pvp/queue`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({})
+  });
+  assert.equal((await secondQueue.json()).state, 'waiting');
+  const secondPair = await fetch(`${baseUrl}/api/v1/pvp/queue`, {
+    method: 'POST',
+    headers: opponentHeaders,
+    body: JSON.stringify({})
+  });
+  const secondMatch = await secondPair.json();
+  assert.equal(secondMatch.state, 'matched');
+  const forfeitResponse = await fetch(`${baseUrl}/api/v1/pvp/matches/${secondMatch.match.match_id}/forfeit`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({})
+  });
+  const forfeitResult = await forfeitResponse.json();
+  assert.equal(forfeitResponse.status, 200);
+  assert.equal(forfeitResult.status, 'completed');
+  assert.equal(forfeitResult.won, false);
+  const opponentMatchResponse = await fetch(`${baseUrl}/api/v1/pvp/matches/${secondMatch.match.match_id}`, { headers: opponentHeaders });
+  const opponentMatch = await opponentMatchResponse.json();
+  assert.equal(opponentMatch.won, true);
+  assert.equal(opponentMatch.player.xp_earned, 20);
+  const leaderboardResponse = await fetch(`${baseUrl}/api/v1/pvp`, { headers });
+  const updatedLeaderboard = await leaderboardResponse.json();
+  assert.equal(updatedLeaderboard.leaderboard[0].username, session.user.username);
+  assert.equal(updatedLeaderboard.leaderboard[0].xp, 70);
+  assert.equal(updatedLeaderboard.leaderboard[0].wins, 1);
+  const cancelQueue = await fetch(`${baseUrl}/api/v1/pvp/queue`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({})
+  });
+  assert.equal((await cancelQueue.json()).state, 'waiting');
+  const cancelledQueue = await fetch(`${baseUrl}/api/v1/pvp/queue`, { method: 'DELETE', headers });
+  assert.equal((await cancelledQueue.json()).state, 'idle');
   const duplicateSubmission = await fetch(`${baseUrl}/api/v1/quizzes/${courses.levels[0].id}/submit`, {
     method: 'POST',
     headers,
@@ -337,6 +466,7 @@ test('native API shares learner data with the website and protects quiz answers'
   const progressResponse = await fetch(`${baseUrl}/api/v1/progress`, { headers });
   const progress = await progressResponse.json();
   assert.equal(progress.summary.level, 2);
+  assert.equal(progress.summary.xp, COURSE_LEVEL_XP + 70);
   assert.equal(progress.summary.attempts, 1);
   assert.deepEqual(progress.course.completedLevels, [1]);
 
