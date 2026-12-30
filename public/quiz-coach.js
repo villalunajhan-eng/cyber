@@ -76,6 +76,7 @@
     'Big swing, wrong direction. You got the next one, probably.',
   ];
   let lastCorrectReaction = '';
+  let lastCorrectVoiceoverKey = '';
   let lastIncorrectReaction = '';
   let riveInstance;
   let riveInputs = [];
@@ -947,12 +948,24 @@
         animateMascotFrom(mascotStart);
         animateCorrectLetterFrom(correctLetterSourceRect, correctLetterSourceStyle, correctLetter);
         answerFeedbackTitle.focus({ preventScroll: true });
+        const correctVoiceovers = isTagalog && result.isCorrect
+          && /^course-\d+-\d+$/.test(result.tagalog_voiceover_key || '')
+          && Array.isArray(result.tagalog_correct_voiceovers)
+          ? result.tagalog_correct_voiceovers
+          : [];
+        const availableCorrectVoiceovers = correctVoiceovers.filter(item => item.key !== lastCorrectVoiceoverKey);
+        const selectedCorrectVoiceover = correctVoiceovers.length
+          ? (availableCorrectVoiceovers.length ? availableCorrectVoiceovers : correctVoiceovers)[
+              Math.floor(Math.random() * (availableCorrectVoiceovers.length || correctVoiceovers.length))
+            ]
+          : null;
+        if (selectedCorrectVoiceover) lastCorrectVoiceoverKey = selectedCorrectVoiceover.key;
         const responseText = alreadyTranslated
           ? result.isCorrect
-            ? `Tama! ${result.explanation_tl}`
+            ? selectedCorrectVoiceover?.text || `Tama! ${result.explanation_tl}`
             : `GAGO! Ang confident mo pa, mali naman! Ang tamang sagot ay titik B. Maaaring gamitin ang computer sa karaniwang krimen; ang mga detalye ang tutukoy kung anong krimen ito.`
           : result.isCorrect
-            ? `${lastCorrectReaction = randomReaction(correctReactions, lastCorrectReaction)} ${result.explanation}`
+            ? selectedCorrectVoiceover?.text || `${lastCorrectReaction = randomReaction(correctReactions, lastCorrectReaction)} ${result.explanation}`
             : `${lastIncorrectReaction = randomReaction(incorrectReactions, lastIncorrectReaction)} The correct answer is ${result.correctAnswer}. ${result.explanation}`;
         const feedbackText = isTagalog && !result.isCorrect
           ? {
@@ -967,14 +980,16 @@
         setReaction(result.isCorrect ? 'cheering' : 'frustrated');
         completedAnswers.add(fieldset);
         refreshQuestionControls();
-        setMessage(feedbackText, alreadyTranslated);
-        const voiceoverKey = isTagalog && /^course-\d+-\d+$/.test(result.tagalog_voiceover_key || '')
-          ? `${result.tagalog_voiceover_key}-${result.isCorrect ? 'correct' : 'incorrect'}`
-          : '';
+        const feedbackIsTranslated = alreadyTranslated || Boolean(selectedCorrectVoiceover);
+        setMessage(feedbackText, feedbackIsTranslated);
+        const voiceoverKey = selectedCorrectVoiceover?.key
+          || (isTagalog && /^course-\d+-\d+$/.test(result.tagalog_voiceover_key || '')
+            ? `${result.tagalog_voiceover_key}-${result.isCorrect ? 'correct' : 'incorrect'}`
+            : '');
         answerSpeechPending = voiceEnabled;
         answerSpeechHasStarted = false;
         refreshQuestionControls();
-        void speak(feedbackText, alreadyTranslated, voiceoverKey)
+        void speak(feedbackText, feedbackIsTranslated, voiceoverKey)
           .catch((error) => console.error('Mascot speech failed:', error));
       } catch (error) {
         if (error.name === 'AbortError' || pendingChecks.get(fieldset) !== request) return;

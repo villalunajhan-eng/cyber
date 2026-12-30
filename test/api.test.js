@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, before, after } from 'node:test';
 import { COURSE_LEVELS, COURSE_LEVEL_XP } from '../course-content.js';
-import { readTagalogVoiceoverClip } from '../tagalog-voiceovers.js';
+import { readTagalogVoiceoverClip, TAGALOG_CORRECT_VOICEOVERS } from '../tagalog-voiceovers.js';
 
 let server;
 let directory;
@@ -249,6 +249,18 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.equal(answerFeedback.isCorrect, true);
   assert.equal(answerFeedback.explanation_tl, COURSE_LEVELS[0].questions[0].explanation_tl);
   assert.equal(answerFeedback.tagalog_voiceover_key, 'course-1-1');
+  assert.deepEqual(answerFeedback.tagalog_correct_voiceovers, TAGALOG_CORRECT_VOICEOVERS);
+
+  const correctVoiceoverResponse = await fetch(`${baseUrl}/api/v1/quiz/speech`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      text: TAGALOG_CORRECT_VOICEOVERS[0].text,
+      voiceover_key: TAGALOG_CORRECT_VOICEOVERS[0].key
+    })
+  });
+  assert.equal(correctVoiceoverResponse.status, 200);
+  assert.deepEqual(await correctVoiceoverResponse.json(), readTagalogVoiceoverClip(TAGALOG_CORRECT_VOICEOVERS[0].key));
 
   const savedVoiceoverResponse = await fetch(`${baseUrl}/api/v1/quiz/speech`, {
     method: 'POST',

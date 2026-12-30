@@ -5,24 +5,35 @@ import {
   buildTagalogVoiceoverEntries,
   isValidTagalogVoiceoverKey,
   readTagalogVoiceoverClip,
+  TAGALOG_CORRECT_VOICEOVERS,
   voiceoverKeyForQuestion,
 } from '../tagalog-voiceovers.js';
 
-test('each course question produces correct and incorrect Tagalog voiceover scripts', () => {
+test('each course question has an incorrect script and correct answers share three voiceover scripts', () => {
   const entries = buildTagalogVoiceoverEntries(COURSE_LEVELS);
-  assert.equal(entries.length, 110);
-  assert.equal(entries[0].key, 'course-1-1-correct');
-  assert.match(entries[0].text, /^Tama! /);
-  assert.equal(entries[1].key, 'course-1-1-incorrect');
-  assert.match(entries[1].text, /^Hindi tama\. Ang tamang sagot ay titik [A-D]\. /);
+  assert.equal(entries.length, 58);
+  assert.deepEqual(entries.slice(0, 3), TAGALOG_CORRECT_VOICEOVERS);
+  assert.equal(entries[3].key, 'course-1-1-incorrect');
+  assert.match(entries[3].text, /^Hindi tama\. Ang tamang sagot ay titik [A-D]\. /);
   assert.equal(entries.at(-1).key, 'course-11-5-incorrect');
 });
 
 test('voiceover keys are constrained to course question result variants', () => {
   assert.equal(voiceoverKeyForQuestion(2, 3, 'correct'), 'course-2-3-correct');
   assert.equal(isValidTagalogVoiceoverKey('course-2-3-incorrect'), true);
+  assert.ok(TAGALOG_CORRECT_VOICEOVERS.every(({ key }) => isValidTagalogVoiceoverKey(key)));
   assert.equal(isValidTagalogVoiceoverKey('../app'), false);
   assert.equal(readTagalogVoiceoverClip('../app'), null);
+});
+
+test('shared Tagalog correct-answer voiceovers load as timed MP3 clips', () => {
+  for (const { key } of TAGALOG_CORRECT_VOICEOVERS) {
+    const clip = readTagalogVoiceoverClip(key);
+    assert.equal(clip.audio_mime_type, 'audio/mpeg');
+    assert.ok(Buffer.from(clip.audio_base64, 'base64').length > 0);
+    assert.ok(clip.mouth_cues.length > 0);
+    assert.ok(clip.mouth_cues.every(cue => Number.isFinite(cue.start) && cue.end > cue.start));
+  }
 });
 
 test('level 1 question 1 incorrect feedback uses the provided MP3 with lip-sync cues', () => {
