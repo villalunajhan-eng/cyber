@@ -594,7 +594,10 @@
       if (form.querySelector('input[type="radio"]:checked')
         && !window.confirm('Exit this quiz? Your answers will be discarded.')) {
         event.preventDefault();
+        return;
       }
+      cancelSpeech();
+      clearAnswerCaption();
     }
 
     const quizActions = document.createElement('div');
