@@ -756,21 +756,23 @@
     }
 
     async function animateWrongAnswerCue(choice) {
-      if (!choice || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-        || typeof choice.animate !== 'function') return;
-      const background = window.getComputedStyle(choice).backgroundColor;
-      const animation = choice.animate([
-        { transform: 'translateX(0)', backgroundColor: background },
-        { transform: 'translateX(-5px)', backgroundColor: '#fff0ed' },
-        { transform: 'translateX(5px)', backgroundColor: '#fff0ed' },
-        { transform: 'translateX(-3px)', backgroundColor: '#fff0ed' },
-        { transform: 'translateX(0)', backgroundColor: background },
-      ], { duration: 340, easing: 'ease-in-out' });
-      wrongAnswerCueAnimation = animation;
+      if (!choice) return;
+      let animation;
       try {
+        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+          || typeof choice.animate !== 'function') return;
+        const background = window.getComputedStyle(choice).backgroundColor;
+        animation = choice.animate([
+          { transform: 'translateX(0)', backgroundColor: background },
+          { transform: 'translateX(-5px)', backgroundColor: '#fff0ed' },
+          { transform: 'translateX(5px)', backgroundColor: '#fff0ed' },
+          { transform: 'translateX(-3px)', backgroundColor: '#fff0ed' },
+          { transform: 'translateX(0)', backgroundColor: background },
+        ], { duration: 340, easing: 'ease-in-out' });
+        wrongAnswerCueAnimation = animation;
         await animation.finished;
       } catch (error) {
-        if (error.name !== 'AbortError') throw error;
+        if (error.name !== 'AbortError') console.error('Wrong-answer animation failed:', error);
       } finally {
         if (wrongAnswerCueAnimation === animation) wrongAnswerCueAnimation = undefined;
       }
