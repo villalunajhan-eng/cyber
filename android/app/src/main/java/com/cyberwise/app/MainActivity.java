@@ -260,10 +260,15 @@ public final class MainActivity extends Activity {
     }
 
     private void openOnlineWebsite(String apiToken) {
+        openOnlineWebsite(apiToken, "/dashboard");
+    }
+
+    private void openOnlineWebsite(String apiToken, String returnTo) {
         if (apiToken == null || !apiToken.matches("[A-Za-z0-9_-]{43}")) {
             Log.w("CyberWise", "Refused an invalid online website session token.");
             return;
         }
+        String destination = "/pvp".equals(returnTo) ? "/pvp" : "/dashboard";
         runOnUiThread(() -> {
             if (website == null) return;
             website.removeJavascriptInterface("CyberWiseApi");
@@ -272,7 +277,8 @@ public final class MainActivity extends Activity {
             onlineWebsiteEntryPending = true;
             Map<String, String> headers = new HashMap<>();
             headers.put("Authorization", "Bearer " + apiToken);
-            website.loadUrl(ApiClient.BASE_URL + "/api/v1/auth/web-session", headers);
+            website.loadUrl(ApiClient.BASE_URL + "/api/v1/auth/web-session?return_to="
+                    + Uri.encode(destination), headers);
         });
     }
 
@@ -2330,30 +2336,132 @@ public final class MainActivity extends Activity {
     }
 
     private void showPvp() {
-        beginLoading("PvP leaderboard", TAB_CHALLENGE);
+        beginLoading("Challenge", TAB_CHALLENGE);
         request("GET", "/api/v1/pvp", null, true, (status, response, error) -> {
             if (error != null) {
                 showMessage(error);
                 return;
             }
-            LinearLayout page = startScreen("PvP leaderboard", TAB_CHALLENGE, true);
-            addText(page, "PvP leaderboard", 22, INK, true);
-            addText(page, "Ranked by PvP XP, then wins.", 14, MUTED, false);
+            LinearLayout page = startScreen("Challenge", TAB_CHALLENGE, true);
+            addText(page, "CYBERWISE · MISSION CONTROL", 11, TEAL, true);
+            addText(page, "Choose your next challenge", 22, INK, true);
+            addText(page, "Sharpen your instincts solo or face another learner in the arena.", 14, MUTED, false);
+
+            LinearLayout modes = new LinearLayout(this);
+            modes.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams modesParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            modesParams.bottomMargin = dp(12);
+            page.addView(modes, modesParams);
+
+            LinearLayout quizCard = column();
+            quizCard.setPadding(dp(12), dp(12), dp(12), dp(12));
+            quizCard.setBackground(shape(Color.WHITE, 16, BORDER));
+            modes.addView(quizCard, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            addText(quizCard, "🧠  QUIZ", 17, INK, true);
+            addText(quizCard, response.optInt("quiz_count", 0) + " quizzes available", 12, MUTED, false);
+            addButton(quizCard, "Play quiz", true, this::showCourses);
+
+            LinearLayout pvpCard = column();
+            pvpCard.setPadding(dp(12), dp(12), dp(12), dp(12));
+            pvpCard.setBackground(shape(Color.rgb(247, 239, 255), 16, Color.rgb(218, 188, 235)));
+            LinearLayout.LayoutParams pvpCardParams = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            pvpCardParams.leftMargin = dp(8);
+            modes.addView(pvpCard, pvpCardParams);
+            addText(pvpCard, "⚔  PvP MATCH", 17, INK, true);
+            addText(pvpCard, "Challenge another learner", 12, MUTED, false);
+            Button pvpButton = addButton(pvpCard, "Open PvP arena", true,
+                    () -> openOnlineWebsite(token, "/pvp"));
+            pvpButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            pvpButton.setEnabled(response.optBoolean("available"));
+            if (!response.optBoolean("available")) {
+                pvpButton.setText("Arena unavailable");
+            }
+
+            LinearLayout leaderboard = addCard(page);
+            leaderboard.setBackground(shape(Color.rgb(76, 25, 126), 22, Color.rgb(229, 169, 47)));
+            addText(leaderboard, "🏆  LEADERBOARD", 20, Color.rgb(255, 238, 174), true);
+            addText(leaderboard, "Ranked by PvP XP · wins", 12, Color.rgb(235, 213, 250), false);
             JSONArray players = response.optJSONArray("leaderboard");
             if (players == null || players.length() == 0) {
-                addText(page, "The leaderboard starts with the first match.", 14, MUTED, false);
+                addText(leaderboard, "The leaderboard starts with the first match.", 14,
+                        Color.WHITE, false);
             } else {
-                for (int i = 0; i < players.length(); i++) {
+                int visibleCount = Math.min(8, players.length());
+                for (int i = 0; i < visibleCount; i++) {
                     JSONObject player = players.optJSONObject(i);
                     if (player != null) {
-                        addText(page, player.optInt("rank", i + 1) + ". "
-                                + player.optString("username", "Learner") + " · "
-                                + player.optInt("xp", 0) + " XP · "
-                                + player.optInt("wins", 0) + " wins", 14, INK, false);
+                        addPvpLeaderboardRow(leaderboard, player, i + 1, false);
                     }
+                }
+                int myRank = response.optInt("my_rank", 0);
+                if (myRank > visibleCount) {
+                    addText(leaderboard, "YOUR POSITION", 11, Color.rgb(255, 238, 174), true);
+                    JSONObject player = new JSONObject();
+                    try {
+                        player.put("rank", myRank);
+                        player.put("username", currentUser == null
+                                ? "You" : currentUser.optString("username", "You"));
+                        player.put("xp", response.optInt("my_xp", 0));
+                        player.put("wins", response.optInt("my_wins", 0));
+                    } catch (JSONException exception) {
+                        showMessage("Could not display your leaderboard position.");
+                    }
+                    addPvpLeaderboardRow(leaderboard, player, myRank, true);
                 }
             }
         });
+    }
+
+    private void addPvpLeaderboardRow(LinearLayout parent, JSONObject player, int fallbackRank,
+                                      boolean pinned) {
+        int rank = player.optInt("rank", fallbackRank);
+        String username = player.optString("username", "Learner");
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(7), dp(7), dp(7), dp(7));
+        row.setBackground(shape(pinned ? Color.rgb(77, 201, 231) : Color.rgb(255, 242, 207),
+                14, pinned ? Color.rgb(137, 239, 255) : Color.rgb(239, 190, 69)));
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowParams.topMargin = dp(6);
+        parent.addView(row, rowParams);
+
+        TextView position = label(rank > 999 ? "1K+" : String.valueOf(rank), 12,
+                Color.rgb(116, 55, 17), true);
+        position.setGravity(Gravity.CENTER);
+        position.setBackground(shape(Color.rgb(255, 196, 70), 50, Color.WHITE));
+        row.addView(position, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
+        TextView avatar = label(username.trim().isEmpty() ? "?" :
+                username.trim().substring(0, 1).toUpperCase(), 15, Color.WHITE, true);
+        avatar.setGravity(Gravity.CENTER);
+        avatar.setBackground(shape(Color.rgb(117, 83, 196), 50, Color.WHITE));
+        LinearLayout.LayoutParams avatarParams = new LinearLayout.LayoutParams(dp(38), dp(38));
+        avatarParams.leftMargin = dp(7);
+        row.addView(avatar, avatarParams);
+
+        LinearLayout identity = column();
+        TextView name = label(username, 13, pinned
+                ? Color.rgb(15, 54, 113) : Color.rgb(76, 36, 95), true);
+        name.setMaxLines(1);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        identity.addView(name);
+        addText(identity, pinned ? "YOUR RANK" : player.optInt("wins", 0) + " wins",
+                10, pinned ? Color.rgb(15, 54, 113) : Color.rgb(139, 66, 31), true);
+        LinearLayout.LayoutParams identityParams = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        identityParams.leftMargin = dp(8);
+        row.addView(identity, identityParams);
+
+        TextView points = label("✦ " + player.optInt("xp", 0) + " XP", 12, Color.WHITE, true);
+        points.setGravity(Gravity.CENTER);
+        points.setPadding(dp(8), dp(7), dp(8), dp(7));
+        points.setBackground(shape(pinned ? Color.rgb(27, 105, 198) : Color.rgb(171, 82, 29),
+                50, Color.rgb(255, 201, 74)));
+        row.addView(points);
     }
 
     private void logout() {

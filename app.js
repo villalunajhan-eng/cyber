@@ -171,7 +171,7 @@ const learnerBottomNav=`<nav class="dashboard-home-nav" aria-label="Dashboard na
  const admin=user?.role==='admin',userMember=user?.role==='user',bodyClass=admin?'admin-body':userMember?(pvpMatchMode?'member-body pvp-match-body':learnerHome?'member-body learner-body':'member-body'):'';
  const dashboardTopbar=`<header class="dashboard-topbar">${logo}<div class="dashboard-account-actions"><a class="nav-quiz" href="/pvp">Challenges </a><span class="navuser">${esc(user?.full_name||'')}</span>${logout}</div></header>`;
  const pageNav=pvpMatchMode||title==='Start learning'?'':bottomNavPage?learnerBottomNav:nav,appFrameClass=pvpMatchMode?'pvp-match-app':title==='Start learning'?'start-learning-page':admin?'admin-app':learnerHome?'learner-app':'';
- return `<!doctype html><html lang="${user?.language==='tl'?'tl-PH':'en'}" data-language="${user?(user.language==='tl'?'tl':'en'):''}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f8ef"><title>${esc(title)} · CyberWise</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/cyberwise.css?v=pvp-round-reveal-v3"></head><body class="${bodyClass}">${pageNav}${title==='Start learning'?'<section class="start-learning-overlay"><p class="start-overlay-kicker">WELCOME TO CYBERWISE</p><h1>Learn about cybercrime</h1><p>Spot scams, understand online threats, and learn safer habits.</p><a href="/register">Start learning</a><a class="start-learning-account-login" href="/login">Already have an account? Log In</a></section>':''}<div class="app-frame ${appFrameClass}"><main>${flash?`<div class="flash">${esc(flash)}</div>`:''}${body}${body.includes('data-pvp-match')?'<script src="/pvp.js?v=pvp-round-reveal-v3" defer></script>':''}${body.includes('class="quiz-form"')||body.includes('class="result"')?'<script src="/rive.js?v=rive-2.59" defer></script><script src="/quiz-coach.js?v=quiz-mascot-lipsync-v4" defer></script>':''}${body.includes('class="login-arrival"')||body.includes('class="dash-guardian"')?'<script src="/welcome.js?v=dashboard-refresh-v1" defer></script>':''}</main></div><script src="/language.js?v=language-v1" defer></script></body></html>`;
+ return `<!doctype html><html lang="${user?.language==='tl'?'tl-PH':'en'}" data-language="${user?(user.language==='tl'?'tl':'en'):''}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f8ef"><title>${esc(title)} · CyberWise</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/cyberwise.css?v=challenge-menu-v1"></head><body class="${bodyClass}">${pageNav}${title==='Start learning'?'<section class="start-learning-overlay"><p class="start-overlay-kicker">WELCOME TO CYBERWISE</p><h1>Learn about cybercrime</h1><p>Spot scams, understand online threats, and learn safer habits.</p><a href="/register">Start learning</a><a class="start-learning-account-login" href="/login">Already have an account? Log In</a></section>':''}<div class="app-frame ${appFrameClass}"><main>${flash?`<div class="flash">${esc(flash)}</div>`:''}${body}${body.includes('data-pvp-match')?'<script src="/pvp.js?v=challenge-menu-v1" defer></script>':''}${body.includes('class="quiz-form"')||body.includes('class="result"')?'<script src="/rive.js?v=rive-2.59" defer></script><script src="/quiz-coach.js?v=quiz-mascot-lipsync-v4" defer></script>':''}${body.includes('class="login-arrival"')||body.includes('class="dash-guardian"')?'<script src="/welcome.js?v=dashboard-refresh-v1" defer></script>':''}</main></div><script src="/language.js?v=language-v1" defer></script></body></html>`;
 }
 function layout(req,title,body,flash=''){let u=currentUser(req);if(u)u.csrf=tokenFor(req);return pageV2(title,body,u,flash)}
 function tokenFor(req){return req._csrf ||= randomBytes(20).toString('hex');}
@@ -419,12 +419,12 @@ const created=await createAccount({full_name:fullName,email,username,password_ha
   const session=createApiSession(user.id);await activity(user.id,'login','Signed in from the Android app');sendJson(res,200,{token:session.token,expires_at:session.expiresAt,user:apiPublicUser(user)});return;
  }
  if(path==='/api/v1/auth/web-session'&&method==='GET'){
-  const user=apiUser(req),secure=process.env.NODE_ENV==='production'?'; Secure':'';
+  const user=apiUser(req),secure=process.env.NODE_ENV==='production'?'; Secure':'',returnTo=url.searchParams.get('return_to')==='/pvp'?'/pvp':'/dashboard';
   if(!user||user.role!=='user'){
    res.writeHead(303,{'Location':'/login?app-auth=expired','Cache-Control':'no-store','Set-Cookie':['cw_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'+secure,'cw_csrf=; SameSite=Lax; Path=/; Max-Age=0'+secure]});res.end();return;
   }
   const csrf=randomBytes(20).toString('hex'),maxAge=API_SESSION_SECONDS;
-  res.writeHead(303,{'Location':'/dashboard','Cache-Control':'no-store','Set-Cookie':[`cw_csrf=${csrf}; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`,`cw_session=${encodeURIComponent(sign(user.id,maxAge))}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`]});res.end();return;
+  res.writeHead(303,{'Location':returnTo,'Cache-Control':'no-store','Set-Cookie':[`cw_csrf=${csrf}; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`,`cw_session=${encodeURIComponent(sign(user.id,maxAge))}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`]});res.end();return;
  }
  if(path==='/api/v1/auth/demo'&&method==='POST'){
   let user=one("SELECT * FROM users WHERE email='demo-learner@cyberwise.local'");if(!user){run("INSERT INTO users(full_name,email,username,password_hash,role,status) VALUES('Demo Learner','demo-learner@cyberwise.local','demo_learner',?,'user','active')",hash(randomBytes(32).toString('hex')));user=one("SELECT * FROM users WHERE email='demo-learner@cyberwise.local'");}
@@ -639,9 +639,12 @@ async function quizCatalogPage(user){
 }
 async function pvpChallengeMenu(user){
  const standings=await pvpLeaderboard();
- const leaderboard=standings.map(player=>({rank:player.rank,username:player.username,xp:player.xp,wins:player.wins,is_you:player.id===user.id}));
+ const displayedStandings=standings.slice(0,8),ownStanding=standings.find(player=>player.id===user.id);
+ if(ownStanding&&ownStanding.rank>displayedStandings.length)displayedStandings.push(ownStanding);
+ const leaderboard=displayedStandings.map(player=>({rank:player.rank,username:player.username,xp:player.xp,wins:player.wins,is_you:player.id===user.id}));
+ const quizCount=one("SELECT count(*) n FROM quizzes z WHERE z.status='published' AND EXISTS(SELECT 1 FROM questions q WHERE q.quiz_id=z.id)").n;
  const apiToken=createApiSession(user.id,60*60).token;
- return globalThis.CyberWiseViews.challenge({available:pvpQuestionCount()>=PVP_QUESTION_COUNT,apiToken,leaderboard});
+ return globalThis.CyberWiseViews.challenge({available:pvpQuestionCount()>=PVP_QUESTION_COUNT,apiToken,quizCount,leaderboard});
 }
 function pvpMatchPage(user,matchId){
  if(!one('SELECT id FROM pvp_matches WHERE id=? AND (player_one_id=? OR player_two_id=?)',matchId,user.id,user.id))return null;

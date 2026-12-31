@@ -248,42 +248,65 @@
   }
 
   async function refreshLeaderboard() {
-    const leaderboard = document.querySelector('#pvp-leaderboard');
-    if (!leaderboard) return;
+    const standings = document.querySelector('[data-pvp-standings]');
+    if (!standings) return;
     const data = await request('/api/v1/pvp');
+    const topPlayers = data.leaderboard.slice(0, 8);
+    const self = data.leaderboard.find(player => player.is_you);
     const list = document.createElement('ol');
     list.className = 'pvp-rank-list';
-    list.setAttribute('aria-label', 'PvP leaderboard');
-    for (const player of data.leaderboard) {
+    list.setAttribute('aria-label', 'Top PvP leaderboard players');
+    const makeRow = (player, current = false) => {
       const row = document.createElement('li');
-      row.className = `pvp-rank-row${player.is_you ? ' is-you' : ''}`;
+      row.className = `pvp-rank-row${player.rank <= 3 ? ` rank-${player.rank}` : ''}${player.is_you ? ' is-you' : ''}${current ? ' pvp-rank-current' : ''}`;
       const position = document.createElement('span');
       position.className = 'pvp-rank-position';
-      position.textContent = String(player.rank).padStart(2, '0');
-      const identity = document.createElement('div');
+      position.textContent = player.rank > 999 ? '1K+' : String(player.rank).padStart(2, '0');
+      const avatar = document.createElement('span');
+      avatar.className = 'pvp-rank-avatar';
+      avatar.setAttribute('aria-hidden', 'true');
+      avatar.textContent = String(player.username || '?').trim().slice(0, 1).toUpperCase();
+      const identity = document.createElement('span');
       identity.className = 'pvp-rank-identity';
       const name = document.createElement('strong');
       name.textContent = player.username;
       identity.append(name);
-      if (player.is_you) {
-        const you = document.createElement('small');
-        you.textContent = 'YOU';
-        identity.append(you);
-      }
+      const record = document.createElement('small');
+      record.textContent = player.is_you ? 'YOUR RANK' : `${player.wins} ${player.wins === 1 ? 'WIN' : 'WINS'}`;
+      identity.append(record);
       const stats = document.createElement('strong');
-      stats.className = 'pvp-rank-wins';
-      stats.append(`${player.xp} XP`);
-      const wins = document.createElement('small');
-      wins.textContent = `${player.wins} ${player.wins === 1 ? 'WIN' : 'WINS'}`;
-      stats.append(wins);
-      row.append(position, identity, stats);
-      list.append(row);
+      stats.className = 'pvp-rank-points';
+      const star = document.createElement('span');
+      star.setAttribute('aria-hidden', 'true');
+      star.textContent = '✦';
+      stats.append(star, document.createTextNode(Number(player.xp || 0).toLocaleString()));
+      const unit = document.createElement('small');
+      unit.textContent = 'XP';
+      stats.append(unit);
+      row.append(position, avatar, identity, stats);
+      return row;
+    };
+    for (const player of topPlayers) list.append(makeRow(player));
+    standings.replaceChildren();
+    if (!topPlayers.length) {
+      const empty = document.createElement('div');
+      empty.className = 'pvp-leaderboard-empty';
+      empty.setAttribute('role', 'status');
+      empty.innerHTML = '<span class="pvp-leaderboard-icon" aria-hidden="true">⚔</span><div><b>The leaderboard starts with the first match</b><p>Earn PvP XP by answering correctly and winning matches.</p></div>';
+      standings.append(empty);
+      return;
     }
-    const existingList = leaderboard.querySelector('.pvp-rank-list');
-    const emptyState = leaderboard.querySelector('.pvp-leaderboard-empty');
-    if (existingList) existingList.replaceWith(list);
-    else if (emptyState) emptyState.replaceWith(list);
-    else leaderboard.append(list);
+    standings.append(list);
+    if (self && self.rank > topPlayers.length) {
+      const label = document.createElement('div');
+      label.className = 'pvp-rank-current-label';
+      label.textContent = 'YOUR POSITION';
+      const current = document.createElement('ol');
+      current.className = 'pvp-rank-list pvp-rank-list-current';
+      current.setAttribute('aria-label', 'Your PvP leaderboard position');
+      current.append(makeRow(self, true));
+      standings.append(label, current);
+    }
   }
 
   async function refreshQueue() {

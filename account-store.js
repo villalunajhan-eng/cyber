@@ -224,14 +224,8 @@ export async function pvpLeaderboard() {
     { $project: { _id: 1, username: '$account.username', xp: 1, wins: 1 } },
     { $sort: { xp: -1, wins: -1, username: 1 } },
   ]).toArray();
-  let rank = 0;
-  let previousXp = null;
-  let previousWins = null;
   return grouped.map((player, index) => {
-    if (player.xp !== previousXp || player.wins !== previousWins) rank = index + 1;
-    previousXp = player.xp;
-    previousWins = player.wins;
-    return { id: player._id, username: player.username, xp: player.xp, wins: player.wins, rank };
+    return { id: player._id, username: player.username, xp: player.xp, wins: player.wins, rank: index + 1 };
   });
 }
 

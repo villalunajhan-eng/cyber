@@ -87,15 +87,27 @@
    ${pvpMatchPanel()}
   </section>`;
 
-  const challenge = ({ available = false, apiToken = '', leaderboard = [] } = {}) => {
-    const rows = leaderboard.map((player) => `<li class="pvp-rank-row ${player.is_you ? 'is-you' : ''}"><span class="pvp-rank-position">${String(player.rank).padStart(2, '0')}</span><div class="pvp-rank-identity"><strong>${esc(player.username)}</strong>${player.is_you ? '<small>YOU</small>' : ''}</div><strong class="pvp-rank-wins">${player.xp} XP<small>${player.wins} ${player.wins === 1 ? 'WIN' : 'WINS'}</small></strong></li>`).join('');
-    const standings = rows ? `<ol class="pvp-rank-list" aria-label="PvP leaderboard">${rows}</ol>` : '<div class="pvp-leaderboard-empty" role="status"><span class="pvp-leaderboard-icon" aria-hidden="true">&#x2694;</span><div><b>The arena standings start with the first match</b><p>Earn PvP XP by answering correctly and winning matches.</p></div></div>';
+  const challenge = ({ available = false, apiToken = '', quizCount = 0, leaderboard = [] } = {}) => {
+    const rankRow = (player, current = false) => `<li class="pvp-rank-row ${player.rank <= 3 ? `rank-${player.rank}` : ''}${player.is_you ? ' is-you' : ''}${current ? ' pvp-rank-current' : ''}">
+     <span class="pvp-rank-position">${player.rank > 999 ? '1K+' : String(player.rank).padStart(2, '0')}</span>
+     <span class="pvp-rank-avatar" aria-hidden="true">${esc(String(player.username || '?').trim().slice(0, 1).toUpperCase())}</span>
+     <span class="pvp-rank-identity"><strong>${esc(player.username)}</strong><small>${player.is_you ? 'YOUR RANK' : `${player.wins} ${player.wins === 1 ? 'WIN' : 'WINS'}`}</small></span>
+     <strong class="pvp-rank-points"><span aria-hidden="true">✦</span>${Number(player.xp || 0).toLocaleString()}<small>XP</small></strong>
+    </li>`;
+    const topPlayers = leaderboard.slice(0, 8);
+    const self = leaderboard.find((player) => player.is_you);
+    const showPinnedSelf = self && self.rank > topPlayers.length;
+    const standings = topPlayers.length
+      ? `<ol class="pvp-rank-list" aria-label="Top PvP leaderboard players">${topPlayers.map((player) => rankRow(player)).join('')}</ol>${showPinnedSelf ? `<div class="pvp-rank-current-label">YOUR POSITION</div><ol class="pvp-rank-list pvp-rank-list-current" aria-label="Your PvP leaderboard position">${rankRow(self, true)}</ol>` : ''}`
+      : '<div class="pvp-leaderboard-empty" role="status"><span class="pvp-leaderboard-icon" aria-hidden="true">&#x2694;</span><div><b>The leaderboard starts with the first match</b><p>Earn PvP XP by answering correctly and winning matches.</p></div></div>';
     return `<section class="pvp-page pvp-leaderboard-page">
-  <section class="pvp-leaderboard" id="pvp-leaderboard" aria-labelledby="pvp-leaderboard-title">
-   <header class="pvp-leaderboard-heading">
-    <div><p class="learner-kicker">CYBERWISE ARENA</p><h2 id="pvp-leaderboard-title">PvP leaderboard</h2><span class="pvp-leaderboard-badge">RANKED BY XP · WINS</span></div>
+  <header class="challenge-menu-heading"><p class="learner-kicker">CYBERWISE · MISSION CONTROL</p><h1>Choose your next challenge</h1><p>Sharpen your instincts solo, or face another learner in the arena.</p></header>
+  <section class="challenge-mode-grid" aria-label="Challenge modes">
+   <a class="challenge-mode-card challenge-mode-quiz" href="/quiz"><span class="challenge-mode-icon" aria-hidden="true">🧠</span><span class="challenge-mode-copy"><strong>Quiz</strong><small>${quizCount} ${quizCount === 1 ? 'quiz' : 'quizzes'} ready to play</small></span><span class="challenge-mode-action">PLAY <b aria-hidden="true">›</b></span></a>
+   <article class="challenge-mode-card challenge-mode-pvp">
+    <span class="challenge-mode-icon" aria-hidden="true">⚔</span><span class="challenge-mode-copy"><strong>PvP Match</strong><small>${available ? 'Challenge another learner' : 'Arena is getting ready'}</small></span>
     <div class="pvp-leaderboard-actions" data-pvp-match data-api-token="${esc(apiToken)}">
-     <button class="pvp-leaderboard-join" type="button" data-pvp-join ${available ? '' : 'disabled'}>${available ? 'Find a match' : 'Questions unavailable'}</button>
+     <button class="pvp-leaderboard-join" type="button" data-pvp-join ${available ? '' : 'disabled'}>${available ? 'FIND MATCH' : 'UNAVAILABLE'}</button>
      <p class="pvp-game-status" data-pvp-status role="status" aria-live="polite">${available ? '5 rounds · 15 seconds each' : 'The course question bank needs at least five questions.'}</p>
      <section class="pvp-matchmaking" data-pvp-search hidden role="status" aria-live="polite" aria-label="PvP matchmaking">
       <div class="pvp-search-card">
@@ -114,8 +126,11 @@
      </section>
      ${pvpMatchPanel(true)}
     </div>
-   </header>
-   ${standings}
+   </article>
+  </section>
+  <section class="pvp-leaderboard" id="pvp-leaderboard" aria-labelledby="pvp-leaderboard-title">
+   <header class="pvp-leaderboard-heading"><span class="pvp-leaderboard-trophy" aria-hidden="true">🏆</span><div><p class="learner-kicker">CYBERWISE ARENA</p><h2 id="pvp-leaderboard-title">Leaderboard</h2><span class="pvp-leaderboard-badge">RANKED BY XP</span></div></header>
+   <div class="pvp-leaderboard-standings" data-pvp-standings>${standings}</div>
   </section>
  </section>`;
   };

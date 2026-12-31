@@ -222,6 +222,17 @@ test('native API shares learner data with the website and protects quiz answers'
   });
   assert.equal(websiteSession.status, 303);
   assert.equal(websiteSession.headers.get('location'), '/dashboard');
+  const challengeWebsiteSession = await fetch(`${baseUrl}/api/v1/auth/web-session?return_to=%2Fpvp`, {
+    headers: { Authorization: `Bearer ${session.token}` },
+    redirect: 'manual'
+  });
+  assert.equal(challengeWebsiteSession.status, 303);
+  assert.equal(challengeWebsiteSession.headers.get('location'), '/pvp');
+  const rejectedWebsiteDestination = await fetch(`${baseUrl}/api/v1/auth/web-session?return_to=https%3A%2F%2Fexample.test`, {
+    headers: { Authorization: `Bearer ${session.token}` },
+    redirect: 'manual'
+  });
+  assert.equal(rejectedWebsiteDestination.headers.get('location'), '/dashboard');
   const websiteCookies = websiteSession.headers.getSetCookie();
   assert.equal(websiteCookies.length, 2);
   const websiteDashboard = await fetch(`${baseUrl}/dashboard`, {
@@ -437,13 +448,20 @@ test('native API shares learner data with the website and protects quiz answers'
   const activeChallengeHtml = await activeChallenge.text();
   assert.match(activeChallengeHtml, /data-pvp-match/);
   assert.match(activeChallengeHtml, /id="pvp-leaderboard"/);
-  assert.doesNotMatch(activeChallengeHtml, /Choose your next challenge/);
+  assert.match(activeChallengeHtml, /class="challenge-menu-heading"/);
+  assert.match(activeChallengeHtml, /href="\/quiz"[^>]*>[\s\S]*?<strong>Quiz<\/strong>/);
+  assert.match(activeChallengeHtml, /class="challenge-mode-card challenge-mode-pvp"/);
+  assert.match(activeChallengeHtml, /data-pvp-join/);
+  assert.match(activeChallengeHtml, /class="pvp-leaderboard-trophy"/);
+  assert.match(activeChallengeHtml, /data-pvp-standings/);
+  assert.match(activeChallengeHtml, /class="pvp-rank-points"/);
+  assert.match(activeChallengeHtml, /Choose your next challenge/);
   assert.doesNotMatch(activeChallengeHtml, /class="pvp-mode-section"/);
   assert.match(activeChallengeHtml, /data-pvp-search/);
   assert.match(activeChallengeHtml, /data-pvp-round-result/);
   assert.match(activeChallengeHtml, /Cancel search/);
-  assert.match(activeChallengeHtml, /Find a match/);
-  assert.match(activeChallengeHtml, /\/pvp\.js\?v=pvp-round-reveal-v3/);
+  assert.match(activeChallengeHtml, /FIND MATCH/);
+  assert.match(activeChallengeHtml, /\/pvp\.js\?v=challenge-menu-v1/);
   const dedicatedMatchPage = await fetch(`${baseUrl}/pvp/match/${matchId}`, {
     headers: { Cookie: websiteCookies.map(cookie => cookie.split(';', 1)[0]).join('; ') }
   });
@@ -451,7 +469,7 @@ test('native API shares learner data with the website and protects quiz answers'
   const dedicatedMatchHtml = await dedicatedMatchPage.text();
   assert.match(dedicatedMatchHtml, /class="member-body pvp-match-body"/);
   assert.match(dedicatedMatchHtml, /data-pvp-match-id="\d+"/);
-  assert.match(dedicatedMatchHtml, /pvp-round-reveal-v3/);
+  assert.match(dedicatedMatchHtml, /challenge-menu-v1/);
   assert.doesNotMatch(dedicatedMatchHtml, /class="dashboard-home-nav"/);
   const pvpScript = await fetch(`${baseUrl}/pvp.js`);
   assert.equal(pvpScript.status, 200);
