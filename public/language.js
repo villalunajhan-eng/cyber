@@ -1,89 +1,70 @@
+import { translateTagalogCopy } from './tagalog-copy.js';
+
 (() => {
   const cookieLanguage = document.cookie.match(/(?:^|;\s*)cw_language=(en|tl)(?:;|$)/)?.[1];
   const language = document.documentElement.dataset.language || cookieLanguage || 'en';
   document.documentElement.lang = language === 'tl' ? 'tl-PH' : 'en';
+
+  const translate = (value) => language === 'tl' ? translateTagalogCopy(value) : String(value ?? '');
+  window.CyberWiseI18n = {
+    language,
+    translate: async (value) => translate(value),
+    translateSync: translate,
+  };
   if (language !== 'tl') return;
 
-  const csrf = document.querySelector('input[name="csrf"]')?.value
-    || decodeURIComponent(document.cookie.match(/(?:^|;\s*)cw_csrf=([^;]+)/)?.[1] || '');
-  const pending = new Set();
-  const translated = new Set();
-  let stopped = false;
+  const protectedContent = '[data-no-translate], script, style, textarea, .navuser, .sidebar-user, .activity-feed, table tbody, .reading h1, .reading .lead, .reading .preserve, .news-headline-card h3, .news-headline-card > p, .news-video-card-copy h3, .quiz-form legend, .quiz-form .choice span, .answer-review h3, .answer-review p b, .why-box p, [data-pvp-question], [data-pvp-choices]';
 
-  async function translateBatch(values) {
-    if (!values.length || stopped) return [];
-    const response = await fetch('/translate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ csrf, texts: JSON.stringify(values) }),
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Translation unavailable.');
-    return result.translations || values;
-  }
-
-  async function translateTree(root = document.body) {
-    if (stopped || !root) return;
-    const protectedContent = '[data-no-translate], .navuser, .sidebar-user, .game-player-header, .welcome-panel h1, .activity-feed, table tbody, .pvp-rank-identity';
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+  function translateTree(root = document.body) {
+    if (!root) return;
+    const treeRoot = root instanceof Element ? root : root.parentElement;
+    if (!treeRoot) return;
+    const walker = document.createTreeWalker(treeRoot, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         const value = node.nodeValue?.trim();
-        if (!value || node.parentElement?.closest(`script,style,textarea,${protectedContent}`)) return NodeFilter.FILTER_REJECT;
-        if (translated.has(node)) return NodeFilter.FILTER_REJECT;
+        if (!value || node.parentElement?.closest(protectedContent)) return NodeFilter.FILTER_REJECT;
         return NodeFilter.FILTER_ACCEPT;
       },
     });
-    const entries = [];
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      entries.push({ value: node.nodeValue.trim(), apply: (value) => { node.nodeValue = node.nodeValue.replace(node.nodeValue.trim(), value); } });
-      translated.add(node);
+      const value = node.nodeValue.trim();
+      const localized = translate(value);
+      if (localized !== value) node.nodeValue = node.nodeValue.replace(value, localized);
     }
-    const elements = root instanceof Element ? [root, ...root.querySelectorAll('*')] : [...document.querySelectorAll('*')];
-    for (const element of elements) {
+
+    for (const element of [treeRoot, ...treeRoot.querySelectorAll('*')]) {
+      if (element.closest(protectedContent)) continue;
       for (const attribute of ['placeholder', 'title', 'aria-label', 'alt']) {
         const value = element.getAttribute(attribute)?.trim();
-        if (value && !element.closest(`script,style,${protectedContent}`)) entries.push({ value, apply: (next) => element.setAttribute(attribute, next) });
+        if (!value) continue;
+        const localized = translate(value);
+        if (localized !== value) element.setAttribute(attribute, localized);
       }
-      if (element instanceof HTMLInputElement && ['button', 'submit', 'reset'].includes(element.type) && element.value.trim()) {
-        entries.push({ value: element.value.trim(), apply: (next) => { element.value = next; } });
-      }
-    }
-    if (root === document.body && document.title.trim()) entries.push({ value: document.title.trim(), apply: (value) => { document.title = value; } });
-    for (let offset = 0; offset < entries.length; offset += 40) {
-      const group = entries.slice(offset, offset + 40);
-      const values = group.map((entry) => entry.value);
-      try {
-        const results = await translateBatch(values);
-        group.forEach((entry, index) => { if (results[index]) entry.apply(results[index]); });
-      } catch (error) {
-        stopped = true;
-        console.warn('CyberWise Tagalog translation failed:', error.message);
-        return;
+      if (element instanceof HTMLInputElement && ['button', 'submit', 'reset'].includes(element.type)) {
+        const localized = translate(element.value.trim());
+        if (localized !== element.value.trim()) element.value = localized;
       }
     }
+    if (root === document.body) document.title = translate(document.title);
   }
 
-  function observe() {
-    const observer = new MutationObserver((records) => {
-      const additions = records.flatMap((record) => [...record.addedNodes])
-        .filter((node) => node.nodeType === Node.ELEMENT_NODE);
-      additions.forEach((element) => {
-        if (!pending.has(element)) {
-          pending.add(element);
-          translateTree(element).finally(() => pending.delete(element));
-        }
-      });
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-  }
-
-  translateTree().then(observe);
-  window.CyberWiseI18n = {
-    language,
-    async translate(text) {
-      const [value] = await translateBatch([String(text || '')]);
-      return value || text;
-    },
-  };
+  translateTree();
+  const observer = new MutationObserver((records) => {
+    const roots = new Set();
+    const changedNodes = records.flatMap((record) => record.type === 'attributes'
+      ? [record.target]
+      : [...record.addedNodes]);
+    for (const node of changedNodes) {
+      if (node.nodeType === Node.ELEMENT_NODE) roots.add(node);
+      else if (node.nodeType === Node.TEXT_NODE && node.parentElement) roots.add(node.parentElement);
+    }
+    roots.forEach(translateTree);
+  });
+  observer.observe(document.body, {
+    attributes: true,
+    attributeFilter: ['placeholder', 'title', 'aria-label', 'alt'],
+    childList: true,
+    subtree: true,
+  });
 })();

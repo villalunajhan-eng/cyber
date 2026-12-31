@@ -523,7 +523,7 @@
       } catch (error) {
         spokenText = text;
         setMessage(text);
-        status.textContent = 'Tagalog translation is unavailable; using the English dialogue.';
+        status.textContent = 'The built-in Tagalog copy is unavailable; using the English dialogue.';
       }
       if (supported) {
         speakWithBrowser(spokenText);
@@ -593,7 +593,8 @@
 
     function confirmQuizExit(event) {
       if (form.querySelector('input[type="radio"]:checked')
-        && !window.confirm('Exit this quiz? Your answers will be discarded.')) {
+        && !window.confirm(window.CyberWiseI18n?.translateSync('Exit this quiz? Your answers will be discarded.')
+          || 'Exit this quiz? Your answers will be discarded.')) {
         event.preventDefault();
         return;
       }
@@ -1150,9 +1151,10 @@
 
   if (result) {
     const completionNotice = result.querySelector('.course-result-notice');
+    const completionText = completionNotice?.querySelector('p')?.textContent.trim() || '';
     const newlyCleared = completionNotice?.classList.contains('is-newly-completed')
       || completionNotice?.classList.contains('is-cleared')
-        && completionNotice.querySelector('p')?.textContent.trim().startsWith('Level cleared!');
+        && (completionText.startsWith('Level cleared!') || completionText.startsWith('Nakumpleto ang antas!'));
     if (newlyCleared && !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
       const burst = document.createElement('div');
       const colors = ['#45d8b1', '#c9f27a', '#f5a47c', '#63b9ff', '#fff1a8'];
@@ -1176,7 +1178,8 @@
     const resultHeading = result.querySelector('h1')?.textContent.trim() || '';
     const resultScore = result.querySelector('.score-ring')?.textContent.replace(/\s+/g, '').trim();
     const needsRetry = result.querySelector('.course-result-notice.needs-retry')
-      || resultHeading === 'Keep learning!';
+      || resultHeading === 'Keep learning!'
+      || resultHeading === 'Magpatuloy sa pag-aaral!';
     setReaction(needsRetry
       ? 'sad'
       : resultScore === '100%'
@@ -1195,8 +1198,8 @@
       const heading = result.querySelector('h1')?.textContent.trim() || 'Quiz complete.';
       const score = result.querySelector('.score-ring')?.textContent.replace(/\s+/g, ' ').trim() || '';
       const stats = [...result.querySelectorAll('.result-grid > div')];
-      const correct = stats.find((item) => item.querySelector('span')?.textContent.trim() === 'Correct')?.querySelector('b')?.textContent.trim();
-      const total = stats.find((item) => item.querySelector('span')?.textContent.trim() === 'Total questions')?.querySelector('b')?.textContent.trim();
+      const correct = stats.find((item) => ['Correct', 'Tama'].includes(item.querySelector('span')?.textContent.trim()))?.querySelector('b')?.textContent.trim();
+      const total = stats.find((item) => ['Total questions', 'Kabuuang tanong'].includes(item.querySelector('span')?.textContent.trim()))?.querySelector('b')?.textContent.trim();
       const courseFeedback = result.querySelector('.course-result-notice p')?.textContent.trim();
       const avatarFeedback = result.querySelector('.avatar-unlock-message')?.textContent.trim();
       const summary = [

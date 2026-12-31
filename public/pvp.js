@@ -267,6 +267,7 @@
       const identity = document.createElement('span');
       identity.className = 'pvp-rank-identity';
       const name = document.createElement('strong');
+      name.dataset.noTranslate = 'true';
       name.textContent = player.username;
       identity.append(name);
       const record = document.createElement('small');
@@ -389,7 +390,9 @@
   });
 
   forfeitButton?.addEventListener('click', async () => {
-    if (!matchId || !window.confirm('Forfeit this match? Your opponent will be awarded the win.')) return;
+    const confirmMessage = window.CyberWiseI18n?.translateSync('Forfeit this match? Your opponent will be awarded the win.')
+      || 'Forfeit this match? Your opponent will be awarded the win.';
+    if (!matchId || !window.confirm(confirmMessage)) return;
     forfeitButton.disabled = true;
     try {
       renderMatch(await request(`/api/v1/pvp/matches/${matchId}/forfeit`, {

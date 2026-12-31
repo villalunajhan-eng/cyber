@@ -266,6 +266,14 @@ test('native API shares learner data with the website and protects quiz answers'
     headers: { Cookie: websiteCookies.map(cookie => cookie.split(';', 1)[0]).join('; ') }
   });
   assert.equal(websiteDashboard.status, 200);
+  const websiteDashboardHtml = await websiteDashboard.text();
+  assert.match(websiteDashboardHtml, /data-language="en"/);
+  assert.match(websiteDashboardHtml, /<script type="module" src="\/language\.js\?v=language-v2"><\/script>/);
+  const browserLanguageScript = await fetch(`${baseUrl}/language.js`);
+  assert.match(await browserLanguageScript.text(), /translateTagalogCopy/);
+  const localTagalogCopy = await fetch(`${baseUrl}/tagalog-copy.js`);
+  assert.equal(localTagalogCopy.status, 200);
+  assert.match(await localTagalogCopy.text(), /export function translateTagalogCopy/);
 
   const expiredWebsiteSession = await fetch(`${baseUrl}/api/v1/auth/web-session`, {
     headers: { Authorization: 'Bearer invalid' },
@@ -280,6 +288,10 @@ test('native API shares learner data with the website and protects quiz answers'
     body: JSON.stringify({ language: 'tl' })
   });
   assert.equal(languageUpdate.status, 200);
+  const tagalogDashboard = await fetch(`${baseUrl}/dashboard`, {
+    headers: { Cookie: websiteCookies.map(cookie => cookie.split(';', 1)[0]).join('; ') }
+  });
+  assert.match(await tagalogDashboard.text(), /data-language="tl"/);
 
   const coursesResponse = await fetch(`${baseUrl}/api/v1/courses`, { headers });
   assert.equal(coursesResponse.status, 200);
@@ -360,6 +372,8 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.equal(result.pass_percentage, courses.passPercentage);
   assert.ok(Array.isArray(result.avatar_unlocks));
   assert.ok(result.review.every(answer => Object.hasOwn(answer, 'correct_answer')));
+  assert.equal(result.review[0].question, COURSE_LEVELS[0].questions[0].question_tl);
+  assert.equal(result.review[0].correct_text, COURSE_LEVELS[0].questions[0].choices_tl[COURSE_LEVELS[0].questions[0].correct]);
   const pvp = await fetch(`${baseUrl}/api/v1/pvp`, { headers });
   const standings = await pvp.json();
   assert.equal(standings.available, true);

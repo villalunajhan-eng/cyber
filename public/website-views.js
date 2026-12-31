@@ -8,7 +8,7 @@
   const dashboard = ({ user, progress, featuredQuiz, quizCount }) => {
     const first = esc(user.full_name.split(/\s+/)[0]);
     return `<div class="game-home">
-  <header class="game-player-header"><img class="game-player-avatar" src="${esc(user.avatar_image)}" alt=""><div><strong>${first}</strong><small>Student</small></div><span class="game-player-points"><i aria-hidden="true">✦</i>${progress.xp} XP</span></header>
+  <header class="game-player-header"><img class="game-player-avatar" src="${esc(user.avatar_image)}" alt=""><div><strong data-no-translate>${first}</strong><small>Student</small></div><span class="game-player-points"><i aria-hidden="true">✦</i>${progress.xp} XP</span></header>
   <a class="game-champion-card" href="/pvp" aria-label="Explore the quiz challenge">
    <span class="game-champion-copy"><small>CYBERWISE CHALLENGE</small><strong>Rise Up Quiz<br>Champion</strong><span>Climb ranks, sharpen your instincts, and become a champion.</span></span>
    <span class="game-champion-trophy" aria-hidden="true">🏆</span>
@@ -91,7 +91,7 @@
     const rankRow = (player, current = false) => `<li class="pvp-rank-row ${player.rank <= 3 ? `rank-${player.rank}` : ''}${player.is_you ? ' is-you' : ''}${current ? ' pvp-rank-current' : ''}">
      <span class="pvp-rank-position">${player.rank > 999 ? '1K+' : String(player.rank).padStart(2, '0')}</span>
      <span class="pvp-rank-avatar" aria-hidden="true">${esc(String(player.username || '?').trim().slice(0, 1).toUpperCase())}</span>
-     <span class="pvp-rank-identity"><strong>${esc(player.username)}</strong><small>${player.is_you ? 'YOUR RANK' : `${player.wins} ${player.wins === 1 ? 'WIN' : 'WINS'}`}</small></span>
+     <span class="pvp-rank-identity"><strong data-no-translate>${esc(player.username)}</strong><small>${player.is_you ? 'YOUR RANK' : `${player.wins} ${player.wins === 1 ? 'WIN' : 'WINS'}`}</small></span>
      <strong class="pvp-rank-points"><span aria-hidden="true">✦</span>${Number(player.xp || 0).toLocaleString()}<small>XP</small></strong>
     </li>`;
     const standings = leaderboard.length
