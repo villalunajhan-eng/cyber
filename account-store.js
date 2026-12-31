@@ -231,6 +231,7 @@ export async function pvpLeaderboard() {
       _id: 0,
       id: '$localId',
       username: 1,
+      avatar_id: 1,
       xp: { $ifNull: [{ $arrayElemAt: ['$pvpStats.xp', 0] }, 0] },
       wins: { $ifNull: [{ $arrayElemAt: ['$pvpStats.wins', 0] }, 0] },
     } },

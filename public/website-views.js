@@ -90,7 +90,7 @@
   const challenge = ({ available = false, apiToken = '', quizCount = 0, leaderboard = [] } = {}) => {
     const rankRow = (player, current = false) => `<li class="pvp-rank-row ${player.rank <= 3 ? `rank-${player.rank}` : ''}${player.is_you ? ' is-you' : ''}${current ? ' pvp-rank-current' : ''}">
      <span class="pvp-rank-position">${player.rank > 999 ? '1K+' : String(player.rank).padStart(2, '0')}</span>
-     <span class="pvp-rank-avatar" aria-hidden="true">${esc(String(player.username || '?').trim().slice(0, 1).toUpperCase())}</span>
+     <img class="pvp-rank-avatar" src="${esc(player.avatar_image || '/avatar-12.png')}" alt="">
      <span class="pvp-rank-identity"><strong data-no-translate>${esc(player.username)}</strong><small>${player.is_you ? 'YOUR RANK' : `${player.wins} ${player.wins === 1 ? 'WIN' : 'WINS'}`}</small></span>
      <strong class="pvp-rank-points"><span aria-hidden="true">✦</span>${Number(player.xp || 0).toLocaleString()}<small>XP</small></strong>
     </li>`;

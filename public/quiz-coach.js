@@ -1009,7 +1009,9 @@
               'course-1-5': 'Wow, akala mo dahil fake profile, wala nang makakakilala? Galing naman ng detective natin! Ang tamang sagot ay titik C. Maaaring magtago ng pagkakakilanlan ang pekeng profile, pero makatutulong ang ibang rekord.',
             }[result.tagalog_voiceover_key] || responseText
           : responseText;
-        fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => { choice.disabled = true; });
+        fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => {
+          choice.disabled = choice !== input;
+        });
         answerSubmit.hidden = true;
         setReaction(result.isCorrect ? 'cheering' : 'frustrated');
         completedAnswers.add(fieldset);

@@ -1356,7 +1356,7 @@ body.offline-mode .quiz-coach{display:none!important}
 .member-body:not(.learner-body) .pvp-rank-row.rank-1 .pvp-rank-position{background:linear-gradient(145deg,#fff081,#efaa24);color:#8a360b}
 .member-body:not(.learner-body) .pvp-rank-row.rank-2 .pvp-rank-position{background:linear-gradient(145deg,#effbff,#9ec6e7);color:#28567e}
 .member-body:not(.learner-body) .pvp-rank-row.rank-3 .pvp-rank-position{background:linear-gradient(145deg,#ffd8aa,#e88a39);color:#81350e}
-.member-body:not(.learner-body) .pvp-rank-avatar{display:grid;place-items:center;width:37px;height:37px;border:2px solid #fff;border-radius:50%;background:linear-gradient(145deg,#94d9ff,#6952dc);color:#fff;font-size:.88rem;font-weight:900;box-shadow:0 1px 4px #34155942}
+.member-body:not(.learner-body) .pvp-rank-avatar{display:block;width:37px;height:37px;border:2px solid #fff;border-radius:50%;background:linear-gradient(145deg,#94d9ff,#6952dc);object-fit:contain;box-shadow:0 1px 4px #34155942}
 .member-body:not(.learner-body) .pvp-rank-row:nth-child(even) .pvp-rank-avatar{background:linear-gradient(145deg,#ffdc80,#ed6c78)}
 .member-body:not(.learner-body) .pvp-rank-identity{display:grid;gap:2px;min-width:0}
 .member-body:not(.learner-body) .pvp-rank-identity strong{overflow:hidden;color:#51266c;font-size:.7rem;font-weight:900;text-overflow:ellipsis;white-space:nowrap}

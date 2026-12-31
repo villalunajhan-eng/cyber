@@ -385,6 +385,7 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.ok(noMatchStanding, 'registered learners without PvP matches should still appear in standings');
   assert.equal(noMatchStanding.xp, 0);
   assert.equal(noMatchStanding.wins, 0);
+  assert.equal(noMatchStanding.avatar_image, session.user.avatar_image);
   const opponentRegistration = await fetch(`${baseUrl}/api/v1/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -503,6 +504,7 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.match(activeChallengeHtml, /class="pvp-leaderboard-trophy" src="\/leaderboard-trophy\.jpeg/);
   assert.match(activeChallengeHtml, /data-pvp-standings/);
   assert.match(activeChallengeHtml, /class="pvp-rank-points"/);
+  assert.ok(activeChallengeHtml.includes(`<img class="pvp-rank-avatar" src="${noMatchStanding.avatar_image}" alt="">`));
   assert.equal((activeChallengeHtml.match(/class="pvp-rank-row/g) || []).length, challengeStandings.leaderboard.length);
   const trophyImage = await fetch(`${baseUrl}/leaderboard-trophy.jpeg`);
   assert.equal(trophyImage.status, 200);
@@ -520,7 +522,7 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.match(activeChallengeHtml, /data-pvp-round-result/);
   assert.match(activeChallengeHtml, /Cancel search/);
   assert.match(activeChallengeHtml, /FIND MATCH/);
-  assert.match(activeChallengeHtml, /\/pvp\.js\?v=challenge-menu-v2/);
+  assert.match(activeChallengeHtml, /\/pvp\.js\?v=challenge-menu-v3/);
   const dedicatedMatchPage = await fetch(`${baseUrl}/pvp/match/${matchId}`, {
     headers: { Cookie: websiteCookies.map(cookie => cookie.split(';', 1)[0]).join('; ') }
   });
@@ -533,6 +535,7 @@ test('native API shares learner data with the website and protects quiz answers'
   const pvpScript = await fetch(`${baseUrl}/pvp.js`);
   assert.equal(pvpScript.status, 200);
   const pvpScriptText = await pvpScript.text();
+  assert.match(pvpScriptText, /player\.avatar_image/);
   assert.match(pvpScriptText, /submitAnswer/);
   assert.match(pvpScriptText, /showMatchFound/);
   assert.match(pvpScriptText, /showRoundResult/);
@@ -714,6 +717,52 @@ test('offline attempts are validated, isolated, and idempotent', async () => {
   const progress = await (await fetch(`${baseUrl}/api/v1/progress`, { headers: firstUser.headers })).json();
   assert.equal(progress.summary.attempts, 1);
   assert.deepEqual(progress.course.completedLevels, [1]);
+});
+
+test('website course submission scores all answers and marks a newly cleared level', async () => {
+  const suffix = Date.now();
+  const registration = await fetch(`${baseUrl}/api/v1/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      full_name: 'Website Quiz Learner',
+      email: `website-quiz-${suffix}@example.test`,
+      username: `webquiz_${suffix}`,
+      password: 'TestPassphrase2026',
+      confirm: 'TestPassphrase2026'
+    })
+  });
+  assert.equal(registration.status, 201);
+  const { token } = await registration.json();
+  const webSession = await fetch(`${baseUrl}/api/v1/auth/web-session`, {
+    headers: { Authorization: `Bearer ${token}` },
+    redirect: 'manual'
+  });
+  assert.equal(webSession.status, 303);
+  const cookies = webSession.headers.getSetCookie()
+    .map(cookie => cookie.split(';', 1)[0])
+    .join('; ');
+  const quizPage = await fetch(`${baseUrl}/quiz/1`, { headers: { Cookie: cookies } });
+  assert.equal(quizPage.status, 200);
+  const quizHtml = await quizPage.text();
+  const csrf = /name="csrf" value="([^"]+)"/.exec(quizHtml)?.[1];
+  const questionIds = [...new Set([...quizHtml.matchAll(/name="q_(\d+)"/g)].map((match) => match[1]))];
+  assert.ok(csrf);
+  assert.equal(questionIds.length, COURSE_LEVELS[0].questions.length);
+  const formData = new URLSearchParams([['csrf', csrf]]);
+  questionIds.forEach((questionId, index) => {
+    formData.set(`q_${questionId}`, COURSE_LEVELS[0].questions[index].correct);
+  });
+
+  const submission = await fetch(`${baseUrl}/quiz/1/submit`, {
+    method: 'POST',
+    headers: { Cookie: cookies, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: formData
+  });
+  assert.equal(submission.status, 200);
+  const resultHtml = await submission.text();
+  assert.match(resultHtml, /class="score-ring">100<small>%<\/small>/);
+  assert.match(resultHtml, /class="course-result-notice is-cleared is-newly-completed"/);
 });
 
 test('bundled Android course content contains no answer keys', async () => {

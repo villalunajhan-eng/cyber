@@ -260,10 +260,10 @@
       const position = document.createElement('span');
       position.className = 'pvp-rank-position';
       position.textContent = player.rank > 999 ? '1K+' : String(player.rank).padStart(2, '0');
-      const avatar = document.createElement('span');
+      const avatar = document.createElement('img');
       avatar.className = 'pvp-rank-avatar';
-      avatar.setAttribute('aria-hidden', 'true');
-      avatar.textContent = String(player.username || '?').trim().slice(0, 1).toUpperCase();
+      avatar.src = player.avatar_image || '/avatar-12.png';
+      avatar.alt = '';
       const identity = document.createElement('span');
       identity.className = 'pvp-rank-identity';
       const name = document.createElement('strong');
