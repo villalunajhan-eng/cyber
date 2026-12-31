@@ -436,6 +436,9 @@ test('native API shares learner data with the website and protects quiz answers'
   });
   const activeChallengeHtml = await activeChallenge.text();
   assert.match(activeChallengeHtml, /data-pvp-match/);
+  assert.match(activeChallengeHtml, /id="pvp-leaderboard"/);
+  assert.doesNotMatch(activeChallengeHtml, /Choose your next challenge/);
+  assert.doesNotMatch(activeChallengeHtml, /class="pvp-mode-section"/);
   assert.match(activeChallengeHtml, /data-pvp-search/);
   assert.match(activeChallengeHtml, /data-pvp-round-result/);
   assert.match(activeChallengeHtml, /Cancel search/);
@@ -494,6 +497,12 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.equal(updatedLeaderboard.leaderboard[0].username, session.user.username);
   assert.equal(updatedLeaderboard.leaderboard[0].xp, 70);
   assert.equal(updatedLeaderboard.leaderboard[0].wins, 1);
+  const opponentStanding = updatedLeaderboard.leaderboard.find(player => player.username === opponentSession.user.username);
+  assert.ok(opponentStanding);
+  assert.equal(opponentStanding.wins, 1);
+  const opponentLeaderboardResponse = await fetch(`${baseUrl}/api/v1/pvp`, { headers: opponentHeaders });
+  const opponentLeaderboard = await opponentLeaderboardResponse.json();
+  assert.ok(opponentLeaderboard.leaderboard.some(player => player.username === opponentSession.user.username && player.is_you));
   const cancelQueue = await fetch(`${baseUrl}/api/v1/pvp/queue`, {
     method: 'POST',
     headers,

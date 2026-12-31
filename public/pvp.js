@@ -253,7 +253,7 @@
     const data = await request('/api/v1/pvp');
     const list = document.createElement('ol');
     list.className = 'pvp-rank-list';
-    list.setAttribute('aria-label', 'Top PvP players');
+    list.setAttribute('aria-label', 'PvP leaderboard');
     for (const player of data.leaderboard) {
       const row = document.createElement('li');
       row.className = `pvp-rank-row${player.is_you ? ' is-you' : ''}`;
@@ -284,14 +284,6 @@
     if (existingList) existingList.replaceWith(list);
     else if (emptyState) emptyState.replaceWith(list);
     else leaderboard.append(list);
-    const selfRank = leaderboard.querySelector('.pvp-rank-self');
-    if (selfRank) selfRank.remove();
-    if (data.my_rank > 10) {
-      const own = document.createElement('p');
-      own.className = 'pvp-rank-self';
-      own.textContent = `Your current place: #${data.my_rank} · ${data.my_xp} XP · ${data.my_wins} wins`;
-      list.after(own);
-    }
   }
 
   async function refreshQueue() {

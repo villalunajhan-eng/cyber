@@ -567,7 +567,7 @@ const created=await createAccount({full_name:fullName,email,username,password_ha
  }
  if(path==='/api/v1/pvp'&&method==='GET'){
   const standings=pvpLeaderboardRows(),ownIndex=standings.findIndex(item=>item.id===user.id);
-  const rows=standings.slice(0,10).map(item=>({rank:item.rank,username:item.username,xp:item.xp,wins:item.wins,is_you:item.id===user.id}));
+  const rows=standings.map(item=>({rank:item.rank,username:item.username,xp:item.xp,wins:item.wins,is_you:item.id===user.id}));
   const quizCount=one("SELECT count(*) n FROM quizzes z WHERE z.status='published' AND EXISTS(SELECT 1 FROM questions q WHERE q.quiz_id=z.id)").n,courseBank=one("SELECT count(DISTINCT z.course_level) levels,count(q.id) questions FROM quizzes z JOIN questions q ON q.quiz_id=z.id WHERE z.course_level IS NOT NULL AND z.status='published'");
   sendJson(res,200,{available:pvpQuestionCount()>=PVP_QUESTION_COUNT,questions_per_match:PVP_QUESTION_COUNT,seconds_per_question:PVP_ROUND_SECONDS,xp_per_correct:PVP_CORRECT_XP,winner_bonus:PVP_WIN_XP,leaderboard:rows,my_rank:ownIndex<0?null:standings[ownIndex].rank,my_xp:ownIndex<0?0:standings[ownIndex].xp,my_wins:ownIndex<0?0:standings[ownIndex].wins,quiz_count:quizCount,course_bank:courseBank});return;
  }
@@ -613,12 +613,10 @@ function quizCatalogPage(user){
  });
 }
 function pvpChallengeMenu(user){
- const quizCount=one("SELECT count(*) n FROM quizzes z WHERE z.status='published' AND EXISTS(SELECT 1 FROM questions q WHERE q.quiz_id=z.id)").n,courseBank=one("SELECT count(DISTINCT z.course_level) levels,count(q.id) questions FROM quizzes z JOIN questions q ON q.quiz_id=z.id WHERE z.course_level IS NOT NULL AND z.status='published'");
  const standings=pvpLeaderboardRows();
- const leaderboard=standings.slice(0,10).map(player=>({rank:player.rank,username:player.username,xp:player.xp,wins:player.wins,is_you:player.id===user.id}));
- const ownIndex=standings.findIndex(player=>player.id===user.id);
+ const leaderboard=standings.map(player=>({rank:player.rank,username:player.username,xp:player.xp,wins:player.wins,is_you:player.id===user.id}));
  const apiToken=createApiSession(user.id,60*60).token;
- return globalThis.CyberWiseViews.challenge({quizCount,courseBank,available:pvpQuestionCount()>=PVP_QUESTION_COUNT,apiToken,leaderboard,myRank:ownIndex>=10?standings[ownIndex].rank:null,myXp:ownIndex>=10?standings[ownIndex].xp:0,myWins:ownIndex>=10?standings[ownIndex].wins:0});
+ return globalThis.CyberWiseViews.challenge({available:pvpQuestionCount()>=PVP_QUESTION_COUNT,apiToken,leaderboard});
 }
 function pvpMatchPage(user,matchId){
  if(!one('SELECT id FROM pvp_matches WHERE id=? AND (player_one_id=? OR player_two_id=?)',matchId,user.id,user.id))return null;

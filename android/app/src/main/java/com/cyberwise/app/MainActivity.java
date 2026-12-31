@@ -2330,17 +2330,15 @@ public final class MainActivity extends Activity {
     }
 
     private void showPvp() {
-        beginLoading("Challenge arena", TAB_CHALLENGE);
+        beginLoading("PvP leaderboard", TAB_CHALLENGE);
         request("GET", "/api/v1/pvp", null, true, (status, response, error) -> {
             if (error != null) {
                 showMessage(error);
                 return;
             }
-            LinearLayout page = startScreen("Challenge arena", TAB_CHALLENGE, true);
-            addText(page, "Choose your next challenge", 22, INK, true);
-            addText(page, "Solo quizzes are ready. The PvP arena is still coming soon.", 15, MUTED, false);
-            addButton(page, "Browse solo quizzes", true, this::showCourses);
-            addText(page, "Leaderboard", 20, INK, true);
+            LinearLayout page = startScreen("PvP leaderboard", TAB_CHALLENGE, true);
+            addText(page, "PvP leaderboard", 22, INK, true);
+            addText(page, "Ranked by PvP XP, then wins.", 14, MUTED, false);
             JSONArray players = response.optJSONArray("leaderboard");
             if (players == null || players.length() == 0) {
                 addText(page, "The leaderboard starts with the first match.", 14, MUTED, false);
@@ -2350,6 +2348,7 @@ public final class MainActivity extends Activity {
                     if (player != null) {
                         addText(page, player.optInt("rank", i + 1) + ". "
                                 + player.optString("username", "Learner") + " · "
+                                + player.optInt("xp", 0) + " XP · "
                                 + player.optInt("wins", 0) + " wins", 14, INK, false);
                     }
                 }

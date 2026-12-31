@@ -87,62 +87,36 @@
    ${pvpMatchPanel()}
   </section>`;
 
-  const challenge = ({ quizCount = 0, courseBank = {}, available = false, apiToken = '', leaderboard = [], myRank, myXp = 0, myWins = 0 } = {}) => {
-    courseBank = { levels: 0, questions: 0, ...courseBank };
+  const challenge = ({ available = false, apiToken = '', leaderboard = [] } = {}) => {
     const rows = leaderboard.map((player) => `<li class="pvp-rank-row ${player.is_you ? 'is-you' : ''}"><span class="pvp-rank-position">${String(player.rank).padStart(2, '0')}</span><div class="pvp-rank-identity"><strong>${esc(player.username)}</strong>${player.is_you ? '<small>YOU</small>' : ''}</div><strong class="pvp-rank-wins">${player.xp} XP<small>${player.wins} ${player.wins === 1 ? 'WIN' : 'WINS'}</small></strong></li>`).join('');
-    const ownRank = myRank > 10 ? `<p class="pvp-rank-self">Your current place: <b>#${myRank}</b> · ${myXp} XP · ${myWins} wins</p>` : '';
-    const standings = rows ? `<ol class="pvp-rank-list" aria-label="Top PvP players">${rows}</ol>${ownRank}` : '<div class="pvp-leaderboard-empty" role="status"><span class="pvp-leaderboard-icon" aria-hidden="true">&#x2694;</span><div><b>The arena standings start with the first match</b><p>Earn PvP XP by answering correctly and winning matches.</p></div></div>';
-    return `<section class="pvp-page">
-  <header class="pvp-hero" id="pvp-hero">
-   <div class="pvp-hero-copy">
-    <span class="pvp-mark" aria-hidden="true">&#x2694;</span>
-    <p class="learner-kicker">CYBERWISE · MISSION CONTROL</p>
-    <h1>Choose your next challenge</h1>
-    <p>Sharpen your instincts solo, or get ready to face another learner in the arena.</p>
-    <div class="pvp-hero-actions"><a class="pvp-primary" href="#challenge-modes">Choose a mode</a><a class="pvp-secondary" href="#pvp-leaderboard">View standings</a></div>
-    <div class="pvp-hero-status"><span aria-hidden="true"></span>${quizCount ? 'Solo quest available' : 'Quizzes coming soon'} <i aria-hidden="true">·</i> ${available ? 'PvP arena open' : 'PvP needs five course questions'}</div>
-   </div>
-   <div class="pvp-hero-art" aria-hidden="true"><div class="pvp-arena-orbit"></div><span class="pvp-arena-player">⚔</span><b>VS</b><span class="pvp-arena-player">🛡</span></div>
-  </header>
-  <section class="pvp-mode-section" id="challenge-modes" aria-labelledby="pvp-mode-title">
-   <header class="pvp-mode-heading"><div><p class="learner-kicker">SELECT YOUR MODE</p><h2 id="pvp-mode-title">Pick a mission</h2></div><span>One arena. Two ways to play.</span></header>
-   <div class="pvp-options">
-    <article class="pvp-mode-card pvp-mode-solo">
-     <div class="pvp-mode-top"><span class="pvp-mode-icon" aria-hidden="true">&#x1F9E0;</span><span class="pvp-mode-label">SOLO QUEST</span></div>
-     <p class="pvp-mode-index">MISSION 01</p><h2>Quick Quiz</h2>
-     <p class="pvp-mode-description">Take on a cyber-safety quiz, test your instincts, and review every answer.</p>
-     <div class="pvp-mode-details"><span>${quizCount ? 'READY TO PLAY' : 'NO QUIZZES YET'}</span><strong>${quizCount} ${quizCount === 1 ? 'quiz' : 'quizzes'}</strong></div>
-     <a class="pvp-mode-button" href="/quiz">Browse quizzes</a>
-    </article>
-    <article class="pvp-mode-card pvp-mode-duel">
-     <div class="pvp-mode-top"><span class="pvp-mode-icon" aria-hidden="true">&#x1F91D;</span><span class="pvp-mode-label">DUEL ARENA</span></div>
-     <p class="pvp-mode-index">MISSION 02</p><h2>PvP Match</h2>
-     <p class="pvp-mode-description">Find a learner for a shared five-question cyber-safety duel. Each round is timed, and correct answers earn XP.</p>
-     <div class="pvp-mode-details"><span>5 ROUNDS · 15 SECONDS EACH</span><strong>${courseBank.questions} course questions</strong></div>
-     <div class="pvp-game" data-pvp-match data-api-token="${esc(apiToken)}">
-      <button class="pvp-mode-button ${available ? '' : 'is-locked'}" type="button" data-pvp-join ${available ? '' : 'disabled'}>${available ? 'Find a match' : 'Questions unavailable'}</button>
-      <p class="pvp-game-status" data-pvp-status role="status" aria-live="polite">${available ? 'Match with another learner to start.' : 'The course question bank needs at least five questions.'}</p>
-      <section class="pvp-matchmaking" data-pvp-search hidden role="status" aria-live="polite" aria-label="PvP matchmaking">
-       <div class="pvp-search-card">
-        <span class="pvp-search-kicker">CYBERWISE ARENA</span>
-        <h2 data-pvp-search-title>Looking for an opponent</h2>
-        <p data-pvp-search-message>Connecting you with another learner…</p>
-        <div class="pvp-search-stage" aria-hidden="true">
-         <div class="pvp-search-orbit"></div>
-         <div class="pvp-search-player pvp-search-you"><span>YOU</span></div>
-         <div class="pvp-search-ball"><span>8</span></div>
-         <div class="pvp-search-player pvp-search-opponent"><span>?</span></div>
-        </div>
-        <div class="pvp-search-dots" aria-hidden="true"><i></i><i></i><i></i></div>
-        <button class="pvp-search-cancel" type="button" data-pvp-cancel>Cancel search</button>
+    const standings = rows ? `<ol class="pvp-rank-list" aria-label="PvP leaderboard">${rows}</ol>` : '<div class="pvp-leaderboard-empty" role="status"><span class="pvp-leaderboard-icon" aria-hidden="true">&#x2694;</span><div><b>The arena standings start with the first match</b><p>Earn PvP XP by answering correctly and winning matches.</p></div></div>';
+    return `<section class="pvp-page pvp-leaderboard-page">
+  <section class="pvp-leaderboard" id="pvp-leaderboard" aria-labelledby="pvp-leaderboard-title">
+   <header class="pvp-leaderboard-heading">
+    <div><p class="learner-kicker">CYBERWISE ARENA</p><h2 id="pvp-leaderboard-title">PvP leaderboard</h2><span class="pvp-leaderboard-badge">RANKED BY XP · WINS</span></div>
+    <div class="pvp-leaderboard-actions" data-pvp-match data-api-token="${esc(apiToken)}">
+     <button class="pvp-leaderboard-join" type="button" data-pvp-join ${available ? '' : 'disabled'}>${available ? 'Find a match' : 'Questions unavailable'}</button>
+     <p class="pvp-game-status" data-pvp-status role="status" aria-live="polite">${available ? '5 rounds · 15 seconds each' : 'The course question bank needs at least five questions.'}</p>
+     <section class="pvp-matchmaking" data-pvp-search hidden role="status" aria-live="polite" aria-label="PvP matchmaking">
+      <div class="pvp-search-card">
+       <span class="pvp-search-kicker">CYBERWISE ARENA</span>
+       <h2 data-pvp-search-title>Looking for an opponent</h2>
+       <p data-pvp-search-message>Connecting you with another learner…</p>
+       <div class="pvp-search-stage" aria-hidden="true">
+        <div class="pvp-search-orbit"></div>
+        <div class="pvp-search-player pvp-search-you"><span>YOU</span></div>
+        <div class="pvp-search-ball"><span>8</span></div>
+        <div class="pvp-search-player pvp-search-opponent"><span>?</span></div>
        </div>
-      </section>
-      ${pvpMatchPanel(true)}
-     </div>
-    </article>
-   </div>
+       <div class="pvp-search-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+       <button class="pvp-search-cancel" type="button" data-pvp-cancel>Cancel search</button>
+      </div>
+     </section>
+     ${pvpMatchPanel(true)}
+    </div>
+   </header>
+   ${standings}
   </section>
-  <section class="pvp-leaderboard" id="pvp-leaderboard" aria-labelledby="pvp-leaderboard-title"><header class="pvp-leaderboard-heading"><div><p class="learner-kicker">ARENA STANDINGS</p><h2 id="pvp-leaderboard-title">PvP leaderboard</h2></div><span class="pvp-leaderboard-badge">RANKED BY XP · WINS</span></header>${standings}</section>
  </section>`;
   };
 
