@@ -23,7 +23,7 @@
    <article class="game-feature-card">
     <div class="game-feature-copy"><span class="game-feature-tag">CYBER SAFETY</span><h3>${featuredQuiz ? esc(featuredQuiz.title) : 'Quick Quiz'}</h3><p>${featuredQuiz ? esc(featuredQuiz.description) : 'Practice spotting scams and make safer choices with a quick cyber-safety quiz.'}</p><small>${quizCount ? `${quizCount} ${quizCount === 1 ? 'quiz' : 'quizzes'} available` : 'Quizzes coming soon'}</small><a class="game-feature-link" href="/quiz" aria-label="Browse quizzes">GO</a></div>
     <span class="game-feature-badge" aria-hidden="true">✦</span>
-    <div class="game-feature-art" aria-hidden="true"><img src="/cyberwise-turtle.png" alt=""></div>
+    <div class="game-feature-art" aria-hidden="true"><img src="/cyberwise-turtle.png?v=20261231" alt=""></div>
    </article>
   </section>
  </div>`;
