@@ -411,11 +411,18 @@ test('native API shares learner data with the website and protects quiz answers'
   });
   const activeChallengeHtml = await activeChallenge.text();
   assert.match(activeChallengeHtml, /data-pvp-match/);
+  assert.match(activeChallengeHtml, /data-pvp-search/);
+  assert.match(activeChallengeHtml, /Cancel search/);
   assert.match(activeChallengeHtml, /Find a match/);
   assert.match(activeChallengeHtml, /\/pvp\.js\?v=pvp-match-v1/);
   const pvpScript = await fetch(`${baseUrl}/pvp.js`);
   assert.equal(pvpScript.status, 200);
-  assert.match(await pvpScript.text(), /submitAnswer/);
+  const pvpScriptText = await pvpScript.text();
+  assert.match(pvpScriptText, /submitAnswer/);
+  assert.match(pvpScriptText, /showMatchFound/);
+  const pvpStyles = await fetch(`${baseUrl}/cyberwise.css`);
+  assert.equal(pvpStyles.status, 200);
+  assert.match(await pvpStyles.text(), /pvp-search-roll/);
   const secondQueue = await fetch(`${baseUrl}/api/v1/pvp/queue`, {
     method: 'POST',
     headers,

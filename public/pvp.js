@@ -6,6 +6,9 @@
   const joinButton = root.querySelector('[data-pvp-join]');
   const cancelButton = root.querySelector('[data-pvp-cancel]');
   const status = root.querySelector('[data-pvp-status]');
+  const searchScreen = root.querySelector('[data-pvp-search]');
+  const searchTitle = root.querySelector('[data-pvp-search-title]');
+  const searchMessage = root.querySelector('[data-pvp-search-message]');
   const panel = root.querySelector('[data-pvp-panel]');
   const roundLabel = root.querySelector('[data-pvp-round]');
   const timerLabel = root.querySelector('[data-pvp-timer]');
@@ -22,6 +25,8 @@
   let tickHandle = null;
   let requestingAnswer = false;
   let timerEndsAt = 0;
+  let matchRevealPending = false;
+  document.body.append(searchScreen);
 
   async function request(path, options = {}) {
     const response = await fetch(path, {
@@ -48,21 +53,57 @@
     if (state === 'waiting') {
       matchId = null;
       panel.hidden = true;
+      searchScreen.hidden = false;
+      searchScreen.classList.remove('is-found');
       joinButton.hidden = true;
       cancelButton.hidden = false;
+      cancelButton.disabled = false;
       status.textContent = 'Searching for another learner… Keep this page open.';
       pollHandle = setTimeout(refreshQueue, 1600);
     } else if (state === 'idle') {
       matchId = null;
       panel.hidden = true;
+      searchScreen.hidden = true;
+      searchScreen.classList.remove('is-found');
       joinButton.hidden = false;
       cancelButton.hidden = true;
+      cancelButton.disabled = false;
       status.textContent = 'Match with another learner to start.';
     }
   }
 
+  function showSearching() {
+    searchScreen.hidden = false;
+    searchScreen.classList.remove('is-found');
+    searchTitle.textContent = 'Looking for an opponent';
+    searchMessage.textContent = 'Connecting you with another learner…';
+    cancelButton.hidden = false;
+    cancelButton.disabled = true;
+  }
+
+  async function showMatchFound(match) {
+    if (matchRevealPending) return;
+    matchRevealPending = true;
+    stopPolling();
+    searchScreen.hidden = false;
+    searchScreen.classList.add('is-found');
+    searchTitle.textContent = 'Opponent found!';
+    searchMessage.textContent = `Get ready to play ${match.opponent.username}.`;
+    cancelButton.hidden = true;
+    await new Promise(resolve => setTimeout(resolve, 750));
+    if (!root.isConnected) {
+      matchRevealPending = false;
+      return;
+    }
+    searchScreen.hidden = true;
+    renderMatch(match);
+    if (match.status === 'pending') scheduleMatchPoll();
+    matchRevealPending = false;
+  }
+
   function renderMatch(match) {
     matchId = match.match_id;
+    searchScreen.hidden = true;
     joinButton.hidden = true;
     cancelButton.hidden = true;
     panel.hidden = false;
@@ -171,14 +212,14 @@
     try {
       const state = await request('/api/v1/pvp/queue');
       if (state.state === 'matched') {
-        stopPolling();
-        renderMatch(state.match);
-        scheduleMatchPoll();
+        await showMatchFound(state.match);
       } else {
         setQueueState(state.state);
       }
     } catch (error) {
       status.textContent = error.message;
+      searchMessage.textContent = `Still searching. ${error.message}`;
+      cancelButton.disabled = false;
       pollHandle = setTimeout(refreshQueue, 3000);
     }
   }
@@ -220,19 +261,22 @@
   joinButton.addEventListener('click', async () => {
     joinButton.disabled = true;
     status.textContent = 'Joining the matchmaking queue…';
+    showSearching();
     try {
       const state = await request('/api/v1/pvp/queue', {
         method: 'POST',
         body: JSON.stringify({})
       });
       if (state.state === 'matched') {
-        renderMatch(state.match);
-        scheduleMatchPoll();
+        await showMatchFound(state.match);
       } else {
         setQueueState(state.state);
       }
     } catch (error) {
       status.textContent = error.message;
+      searchMessage.textContent = error.message;
+      cancelButton.disabled = false;
+      pollHandle = setTimeout(refreshQueue, 3000);
     } finally {
       joinButton.disabled = false;
     }

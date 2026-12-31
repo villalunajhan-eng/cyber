@@ -98,7 +98,21 @@
      <div class="pvp-game" data-pvp-match data-api-token="${esc(apiToken)}">
       <button class="pvp-mode-button ${available ? '' : 'is-locked'}" type="button" data-pvp-join ${available ? '' : 'disabled'}>${available ? 'Find a match' : 'Questions unavailable'}</button>
       <p class="pvp-game-status" data-pvp-status role="status" aria-live="polite">${available ? 'Match with another learner to start.' : 'The course question bank needs at least five questions.'}</p>
-      <button class="pvp-game-cancel" type="button" data-pvp-cancel hidden>Leave queue</button>
+      <section class="pvp-matchmaking" data-pvp-search hidden role="status" aria-live="polite" aria-label="PvP matchmaking">
+       <div class="pvp-search-card">
+        <span class="pvp-search-kicker">CYBERWISE ARENA</span>
+        <h2 data-pvp-search-title>Looking for an opponent</h2>
+        <p data-pvp-search-message>Connecting you with another learner…</p>
+        <div class="pvp-search-stage" aria-hidden="true">
+         <div class="pvp-search-orbit"></div>
+         <div class="pvp-search-player pvp-search-you"><span>YOU</span></div>
+         <div class="pvp-search-ball"><span>8</span></div>
+         <div class="pvp-search-player pvp-search-opponent"><span>?</span></div>
+        </div>
+        <div class="pvp-search-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+        <button class="pvp-search-cancel" type="button" data-pvp-cancel>Cancel search</button>
+       </div>
+      </section>
       <section class="pvp-match-panel" data-pvp-panel hidden aria-live="polite">
        <div class="pvp-match-heading"><div><span data-pvp-round>ROUND 1 OF 5</span><strong data-pvp-timer>15s</strong></div><div class="pvp-match-scores"><span data-pvp-player-score>You 0</span><b>VS</b><span data-pvp-opponent-score>Opponent 0</span></div></div>
        <p class="pvp-match-opponent" data-pvp-opponent>Opponent</p>
