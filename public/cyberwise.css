@@ -1234,6 +1234,10 @@ body.auth-body:has(form[action="/login"]) form[action="/demo-login"] button:afte
 .course-result-notice>b{color:#4d8d39;font-size:.7rem;letter-spacing:.06em}
 .course-result-notice.needs-retry>b{color:#a46b32}
 .course-result-notice p{margin:5px 0 0;color:#657660;font-size:.72rem;line-height:1.45}
+.level-confetti-burst{position:fixed;inset:0;z-index:10000;overflow:hidden;pointer-events:none}
+.level-confetti-burst>i{position:absolute;top:38%;left:50%;width:8px;height:12px;border-radius:2px;animation:level-confetti-burst 1.65s cubic-bezier(.15,.55,.3,1) var(--burst-delay) both}
+.level-confetti-burst>i:nth-child(3n){border-radius:50%}
+@keyframes level-confetti-burst{0%{opacity:0;transform:translate(-50%,-50%) scale(.35) rotate(0)}12%{opacity:1}100%{opacity:0;transform:translate(calc(-50% + var(--burst-x)),calc(-50% + var(--burst-y))) scale(1) rotate(var(--burst-rotate))}}
 .avatar-unlock-message{font-weight:750;color:#4d8d39!important}
 .avatar-unlock-progress{display:block;margin-top:7px;color:#64815a;font-size:.68rem}
 .profile-avatar-option.is-locked{cursor:not-allowed;background:#f7f9f5;opacity:.65}

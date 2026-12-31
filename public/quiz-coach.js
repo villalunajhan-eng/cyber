@@ -1149,6 +1149,29 @@
   }
 
   if (result) {
+    const completionNotice = result.querySelector('.course-result-notice');
+    const newlyCleared = completionNotice?.classList.contains('is-newly-completed')
+      || completionNotice?.classList.contains('is-cleared')
+        && completionNotice.querySelector('p')?.textContent.trim().startsWith('Level cleared!');
+    if (newlyCleared && !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+      const burst = document.createElement('div');
+      const colors = ['#45d8b1', '#c9f27a', '#f5a47c', '#63b9ff', '#fff1a8'];
+      burst.className = 'level-confetti-burst';
+      burst.setAttribute('aria-hidden', 'true');
+      for (let index = 0; index < 64; index++) {
+        const piece = document.createElement('i');
+        const angle = Math.random() * Math.PI * 2;
+        const distance = 90 + Math.random() * 260;
+        piece.style.setProperty('--burst-x', `${Math.round(Math.cos(angle) * distance)}px`);
+        piece.style.setProperty('--burst-y', `${Math.round(Math.sin(angle) * distance)}px`);
+        piece.style.setProperty('--burst-rotate', `${Math.round(Math.random() * 720 - 360)}deg`);
+        piece.style.setProperty('--burst-delay', `${Math.round(Math.random() * 160)}ms`);
+        piece.style.backgroundColor = colors[index % colors.length];
+        burst.append(piece);
+      }
+      document.body.append(burst);
+      window.setTimeout(() => burst.remove(), 2200);
+    }
     setMessage('Nice work finishing the quiz. Want to hear how you did?');
     const resultHeading = result.querySelector('h1')?.textContent.trim() || '';
     const resultScore = result.querySelector('.score-ring')?.textContent.replace(/\s+/g, '').trim();
