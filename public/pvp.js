@@ -3,6 +3,7 @@
   if (!root) return;
 
   const token = root.dataset.apiToken;
+  const initialMatchId = Number(root.dataset.pvpMatchId);
   const joinButton = root.querySelector('[data-pvp-join]');
   const cancelButton = root.querySelector('[data-pvp-cancel]');
   const status = root.querySelector('[data-pvp-status]');
@@ -20,13 +21,14 @@
   const feedback = root.querySelector('[data-pvp-feedback]');
   const forfeitButton = root.querySelector('[data-pvp-forfeit]');
   const result = root.querySelector('[data-pvp-result]');
+  const returnLink = root.querySelector('[data-pvp-return]');
   let matchId = null;
   let pollHandle = null;
   let tickHandle = null;
   let requestingAnswer = false;
   let timerEndsAt = 0;
   let matchRevealPending = false;
-  document.body.append(searchScreen);
+  if (searchScreen) document.body.append(searchScreen);
 
   async function request(path, options = {}) {
     const response = await fetch(path, {
@@ -53,8 +55,10 @@
     if (state === 'waiting') {
       matchId = null;
       panel.hidden = true;
-      searchScreen.hidden = false;
-      searchScreen.classList.remove('is-found');
+      if (searchScreen) {
+        searchScreen.hidden = false;
+        searchScreen.classList.remove('is-found');
+      }
       joinButton.hidden = true;
       cancelButton.hidden = false;
       cancelButton.disabled = false;
@@ -63,8 +67,10 @@
     } else if (state === 'idle') {
       matchId = null;
       panel.hidden = true;
-      searchScreen.hidden = true;
-      searchScreen.classList.remove('is-found');
+      if (searchScreen) {
+        searchScreen.hidden = true;
+        searchScreen.classList.remove('is-found');
+      }
       joinButton.hidden = false;
       cancelButton.hidden = true;
       cancelButton.disabled = false;
@@ -73,6 +79,7 @@
   }
 
   function showSearching() {
+    if (!searchScreen) return;
     searchScreen.hidden = false;
     searchScreen.classList.remove('is-found');
     searchTitle.textContent = 'Looking for an opponent';
@@ -83,6 +90,11 @@
 
   async function showMatchFound(match) {
     if (matchRevealPending) return;
+    if (!searchScreen) {
+      renderMatch(match);
+      if (match.status === 'pending') scheduleMatchPoll();
+      return;
+    }
     matchRevealPending = true;
     stopPolling();
     searchScreen.hidden = false;
@@ -95,17 +107,14 @@
       matchRevealPending = false;
       return;
     }
-    searchScreen.hidden = true;
-    renderMatch(match);
-    if (match.status === 'pending') scheduleMatchPoll();
-    matchRevealPending = false;
+    window.location.assign(`/pvp/match/${match.match_id}`);
   }
 
   function renderMatch(match) {
     matchId = match.match_id;
-    searchScreen.hidden = true;
-    joinButton.hidden = true;
-    cancelButton.hidden = true;
+    if (searchScreen) searchScreen.hidden = true;
+    if (joinButton) joinButton.hidden = true;
+    if (cancelButton) cancelButton.hidden = true;
     panel.hidden = false;
     roundLabel.textContent = `ROUND ${Math.min(match.round, match.total_rounds)} OF ${match.total_rounds}`;
     playerScore.textContent = `You ${match.player.score}`;
@@ -125,9 +134,12 @@
           ? 'You won the match!'
           : 'Your opponent won this match.';
       result.textContent = `${outcome} You earned ${match.player.xp_earned} XP.`;
-      status.textContent = 'Match complete.';
-      joinButton.hidden = false;
-      joinButton.textContent = 'Find another match';
+      if (status) status.textContent = 'Match complete.';
+      if (joinButton) {
+        joinButton.hidden = false;
+        joinButton.textContent = 'Find another match';
+      }
+      if (returnLink) returnLink.hidden = false;
       refreshLeaderboard().catch(error => {
         status.textContent = `Match complete. ${error.message}`;
       });
@@ -152,7 +164,7 @@
       : 'Choose your answer before the timer ends.';
     updateTimer(match.round_ends_at);
     if (!tickHandle) tickHandle = setInterval(() => updateTimer(), 200);
-    status.textContent = 'Match in progress.';
+    if (status) status.textContent = 'Match in progress.';
   }
 
   function updateTimer(endsAt) {
@@ -218,7 +230,7 @@
       }
     } catch (error) {
       status.textContent = error.message;
-      searchMessage.textContent = `Still searching. ${error.message}`;
+      if (searchMessage) searchMessage.textContent = `Still searching. ${error.message}`;
       cancelButton.disabled = false;
       pollHandle = setTimeout(refreshQueue, 3000);
     }
@@ -258,7 +270,7 @@
     }
   }
 
-  joinButton.addEventListener('click', async () => {
+  joinButton?.addEventListener('click', async () => {
     joinButton.disabled = true;
     status.textContent = 'Joining the matchmaking queue…';
     showSearching();
@@ -274,7 +286,7 @@
       }
     } catch (error) {
       status.textContent = error.message;
-      searchMessage.textContent = error.message;
+      if (searchMessage) searchMessage.textContent = error.message;
       cancelButton.disabled = false;
       pollHandle = setTimeout(refreshQueue, 3000);
     } finally {
@@ -282,7 +294,7 @@
     }
   });
 
-  cancelButton.addEventListener('click', async () => {
+  cancelButton?.addEventListener('click', async () => {
     stopPolling();
     try {
       const state = await request('/api/v1/pvp/queue', { method: 'DELETE' });
@@ -293,7 +305,7 @@
     }
   });
 
-  forfeitButton.addEventListener('click', async () => {
+  forfeitButton?.addEventListener('click', async () => {
     if (!matchId || !window.confirm('Forfeit this match? Your opponent will be awarded the win.')) return;
     forfeitButton.disabled = true;
     try {
@@ -308,5 +320,19 @@
     }
   });
 
-  refreshQueue();
+  if (Number.isSafeInteger(initialMatchId) && initialMatchId > 0) {
+    matchId = initialMatchId;
+    document.documentElement.classList.add('pvp-match-active');
+    request(`/api/v1/pvp/matches/${initialMatchId}`)
+      .then(match => {
+        renderMatch(match);
+        if (match.status === 'pending') scheduleMatchPoll();
+      })
+      .catch(error => {
+        feedback.textContent = error.message;
+        if (returnLink) returnLink.hidden = false;
+      });
+  } else {
+    refreshQueue();
+  }
 })();

@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -99,6 +100,9 @@ public final class MainActivity extends Activity {
     private int quizPreviousOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
     private int quizPreviousSystemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE;
     private boolean quizOrientationActive;
+    private int onlinePvpPreviousOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+    private int onlinePvpPreviousSystemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE;
+    private boolean onlinePvpOrientationActive;
     private boolean onlineWebsiteEntryPending;
     private volatile boolean onlineLogoutPending;
     private OfflineStore offlineStore;
@@ -136,6 +140,15 @@ public final class MainActivity extends Activity {
         attachAppBridges();
         website.setWebChromeClient(new CyberWiseWebChromeClient());
         website.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                Uri uri = Uri.parse(url);
+                String path = uri.getPath();
+                setOnlinePvpOrientation(isOnlineWebsite(uri)
+                        && path != null && path.matches("^/pvp/match/\\d+$"));
+            }
+
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view,
                                                               WebResourceRequest request) {
@@ -387,6 +400,22 @@ public final class MainActivity extends Activity {
                     : quizPreviousOrientation);
             getWindow().getDecorView().setSystemUiVisibility(active
                     ? immersiveQuizUiFlags() : quizPreviousSystemUiVisibility);
+        });
+    }
+
+    private void setOnlinePvpOrientation(boolean active) {
+        runOnUiThread(() -> {
+            if (active && !onlinePvpOrientationActive) {
+                onlinePvpPreviousOrientation = getRequestedOrientation();
+                onlinePvpPreviousSystemUiVisibility =
+                        getWindow().getDecorView().getSystemUiVisibility();
+            }
+            if (!active && !onlinePvpOrientationActive) return;
+            onlinePvpOrientationActive = active;
+            setRequestedOrientation(active ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    : onlinePvpPreviousOrientation);
+            getWindow().getDecorView().setSystemUiVisibility(active
+                    ? immersiveQuizUiFlags() : onlinePvpPreviousSystemUiVisibility);
         });
     }
 

@@ -414,7 +414,16 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.match(activeChallengeHtml, /data-pvp-search/);
   assert.match(activeChallengeHtml, /Cancel search/);
   assert.match(activeChallengeHtml, /Find a match/);
-  assert.match(activeChallengeHtml, /\/pvp\.js\?v=pvp-match-v1/);
+  assert.match(activeChallengeHtml, /\/pvp\.js\?v=pvp-match-screen-v2/);
+  const dedicatedMatchPage = await fetch(`${baseUrl}/pvp/match/${matchId}`, {
+    headers: { Cookie: websiteCookies.map(cookie => cookie.split(';', 1)[0]).join('; ') }
+  });
+  assert.equal(dedicatedMatchPage.status, 200);
+  const dedicatedMatchHtml = await dedicatedMatchPage.text();
+  assert.match(dedicatedMatchHtml, /class="member-body pvp-match-body"/);
+  assert.match(dedicatedMatchHtml, /data-pvp-match-id="\d+"/);
+  assert.match(dedicatedMatchHtml, /pvp-match-screen-v2/);
+  assert.doesNotMatch(dedicatedMatchHtml, /class="dashboard-home-nav"/);
   const pvpScript = await fetch(`${baseUrl}/pvp.js`);
   assert.equal(pvpScript.status, 200);
   const pvpScriptText = await pvpScript.text();

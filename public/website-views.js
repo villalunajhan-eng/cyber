@@ -63,6 +63,23 @@
     return `<section class="result"><p class="eyebrow">QUIZ COMPLETE</p><div class="score-ring">${result.percentage}<small>%</small></div><h1>${heading}</h1><p>${esc(result.quiz.title)}</p><section class="course-result-notice ${result.quiz.course_level && result.percentage < passPercentage ? 'needs-retry' : 'is-cleared'}"><b>${result.quiz.course_level ? result.percentage >= passPercentage ? 'LEVEL CLEARED' : 'LEVEL NOT CLEARED' : `+${result.xp_earned} XP`}</b><p>${esc(noticeText)}</p>${avatarMessage}</section><div class="result-grid"><div><b>${result.total}</b><span>Total questions</span></div><div><b>${result.correct}</b><span>Correct</span></div><div><b>${result.total - result.correct}</b><span>Incorrect</span></div><div><b>${result.correct}/${result.total}</b><span>Final score</span></div></div><a class="button" href="/quiz">Continue learning</a></section><section class="review-section"><div class="panel-heading"><div><p class="eyebrow">LEARN FROM EACH ROUND</p><h2>Answer review</h2></div><span class="path-meta">${result.total} questions</span></div>${reviews}</section>`;
   };
 
+  const pvpMatchPanel = (hidden = false) => `<section class="pvp-match-panel pvp-match-panel-full" data-pvp-panel${hidden ? ' hidden' : ''} aria-live="polite">
+   <div class="pvp-match-heading"><div><span data-pvp-round>ROUND 1 OF 5</span><strong data-pvp-timer>15s</strong></div><div class="pvp-match-scores"><span data-pvp-player-score>You 0</span><b>VS</b><span data-pvp-opponent-score>Opponent 0</span></div></div>
+   <p class="pvp-match-opponent" data-pvp-opponent>Opponent</p>
+   <h3 data-pvp-question>Loading match…</h3>
+   <div class="pvp-match-choices" data-pvp-choices></div>
+   <p class="pvp-match-feedback" data-pvp-feedback role="status"></p>
+   <button class="pvp-match-forfeit" type="button" data-pvp-forfeit>Forfeit match</button>
+   <div class="pvp-match-result" data-pvp-result hidden></div>
+   <a class="pvp-match-return" data-pvp-return href="/pvp" hidden>Return to arena</a>
+  </section>`;
+
+  const pvpMatch = ({ apiToken = '', matchId } = {}) => `<section class="pvp-match-page" data-pvp-match data-api-token="${esc(apiToken)}" data-pvp-match-id="${Number(matchId)}">
+   <header class="pvp-match-page-header"><a href="/pvp" aria-label="Return to arena">‹</a><span>CYBERWISE ARENA</span><b>LIVE DUEL</b></header>
+   <div class="pvp-match-page-intro"><p class="pvp-search-kicker">HEAD-TO-HEAD CHALLENGE</p><h1>Match in progress</h1><p>Answer before the timer runs out. Correct answers earn PvP XP.</p></div>
+   ${pvpMatchPanel()}
+  </section>`;
+
   const challenge = ({ quizCount = 0, courseBank = {}, available = false, apiToken = '', leaderboard = [], myRank, myXp = 0, myWins = 0 } = {}) => {
     courseBank = { levels: 0, questions: 0, ...courseBank };
     const rows = leaderboard.map((player) => `<li class="pvp-rank-row ${player.is_you ? 'is-you' : ''}"><span class="pvp-rank-position">${String(player.rank).padStart(2, '0')}</span><div class="pvp-rank-identity"><strong>${esc(player.username)}</strong>${player.is_you ? '<small>YOU</small>' : ''}</div><strong class="pvp-rank-wins">${player.xp} XP<small>${player.wins} ${player.wins === 1 ? 'WIN' : 'WINS'}</small></strong></li>`).join('');
@@ -113,15 +130,7 @@
         <button class="pvp-search-cancel" type="button" data-pvp-cancel>Cancel search</button>
        </div>
       </section>
-      <section class="pvp-match-panel" data-pvp-panel hidden aria-live="polite">
-       <div class="pvp-match-heading"><div><span data-pvp-round>ROUND 1 OF 5</span><strong data-pvp-timer>15s</strong></div><div class="pvp-match-scores"><span data-pvp-player-score>You 0</span><b>VS</b><span data-pvp-opponent-score>Opponent 0</span></div></div>
-       <p class="pvp-match-opponent" data-pvp-opponent>Opponent</p>
-       <h3 data-pvp-question></h3>
-       <div class="pvp-match-choices" data-pvp-choices></div>
-       <p class="pvp-match-feedback" data-pvp-feedback role="status"></p>
-       <button class="pvp-match-forfeit" type="button" data-pvp-forfeit>Forfeit match</button>
-       <div class="pvp-match-result" data-pvp-result hidden></div>
-      </section>
+      ${pvpMatchPanel(true)}
      </div>
     </article>
    </div>
@@ -215,5 +224,5 @@
       <section class="profile-logout"><div><h2>Ready to go?</h2><p>Your account stays saved for next time.</p></div><form method="post" action="/logout" data-logout-confirm><input type="hidden" name="csrf" value="${esc(csrf)}"><button class="profile-logout-button" data-logout><span aria-hidden="true">↪</span> Log out</button></form></section></section><script src="/profile.js?v=avatars-v5" defer></script>`;
   };
 
-  globalThis.CyberWiseViews = { landing, dashboard, courseCatalog, quizPage, quizResult, challenge, scamCatalog, scamArticle, newsCatalog, newsArticle, progressPage, profilePage };
+  globalThis.CyberWiseViews = { landing, dashboard, courseCatalog, quizPage, quizResult, challenge, pvpMatch, scamCatalog, scamArticle, newsCatalog, newsArticle, progressPage, profilePage };
 })();
