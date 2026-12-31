@@ -497,6 +497,8 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.match(activeChallengeHtml, /class="challenge-menu-heading"/);
   assert.match(activeChallengeHtml, /href="\/quiz"[^>]*>[\s\S]*?<strong>Quiz<\/strong>/);
   assert.match(activeChallengeHtml, /class="challenge-mode-card challenge-mode-pvp"/);
+  assert.match(activeChallengeHtml, /src="\/quiz-challenge\.jpeg\?v=1"/);
+  assert.match(activeChallengeHtml, /src="\/pvp-challenge\.jpeg\?v=1"/);
   assert.match(activeChallengeHtml, /data-pvp-join/);
   assert.match(activeChallengeHtml, /class="pvp-leaderboard-trophy" src="\/leaderboard-trophy\.jpeg/);
   assert.match(activeChallengeHtml, /data-pvp-standings/);
@@ -506,6 +508,12 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.equal(trophyImage.status, 200);
   assert.match(trophyImage.headers.get('content-type'), /image\/jpeg/);
   assert.ok((await trophyImage.arrayBuffer()).byteLength > 10000);
+  for (const iconPath of ['/quiz-challenge.jpeg', '/pvp-challenge.jpeg']) {
+    const icon = await fetch(`${baseUrl}${iconPath}`);
+    assert.equal(icon.status, 200);
+    assert.match(icon.headers.get('content-type'), /image\/jpeg/);
+    assert.ok((await icon.arrayBuffer()).byteLength > 10000);
+  }
   assert.match(activeChallengeHtml, /Choose your next challenge/);
   assert.doesNotMatch(activeChallengeHtml, /class="pvp-mode-section"/);
   assert.match(activeChallengeHtml, /data-pvp-search/);

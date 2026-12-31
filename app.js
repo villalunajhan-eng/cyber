@@ -712,6 +712,11 @@ if(path==='/translate'&&req.method==='POST'){let texts;try{texts=JSON.parse(data
 if(path==='/style.css'){res.writeHead(200,{'Content-Type':'text/css; charset=utf-8'});res.end(readFileSync(join(process.cwd(),'public','style.css')));return;}
 if(path==='/profile-avatar-sheet.jpeg'){res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=86400'});res.end(readFileSync(join(process.cwd(),'public','profile-avatar-sheet.jpeg')));return;}
 if(path==='/leaderboard-trophy.jpeg'){res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=86400'});res.end(readFileSync(join(process.cwd(),'public','leaderboard-trophy.jpeg')));return;}
+if(path==='/quiz-challenge.jpeg'||path==='/pvp-challenge.jpeg'){
+ res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=86400'});
+ res.end(readFileSync(join(process.cwd(),'public',path.slice(1))));
+ return;
+}
 if(/^\/achievement-(first-steps|sharp-eye|perfect-signal|practice-pro|knowledge-collector|rising-star|quiz-marathon|topic-explorer|steady-signal|cyberwise-champion)\.(png|jpeg|svg)$/.test(path)){const type=path.endsWith('.png')?'image/png':path.endsWith('.svg')?'image/svg+xml':'image/jpeg';res.writeHead(200,{'Content-Type':type,'Cache-Control':'public, max-age=86400'});res.end(readFileSync(join(process.cwd(),'public',path.slice(1))));return;}
  if(/^\/avatar-(0[1-9]|1[0-2])\.png$/.test(path)){res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'public, max-age=86400'});res.end(readFileSync(join(process.cwd(),'public',path.slice(1))));return;}
 if(/^\/menu-icon-(home|challenge|news|progress|profile)\.webp$/.test(path)){res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'public, max-age=86400'});res.end(readFileSync(join(process.cwd(),'public',path.slice(1))));return;}

@@ -100,9 +100,9 @@
     return `<section class="pvp-page pvp-leaderboard-page">
   <header class="challenge-menu-heading"><p class="learner-kicker">CYBERWISE · MISSION CONTROL</p><h1>Choose your next challenge</h1><p>Sharpen your instincts solo, or face another learner in the arena.</p></header>
   <section class="challenge-mode-grid" aria-label="Challenge modes">
-   <a class="challenge-mode-card challenge-mode-quiz" href="/quiz"><span class="challenge-mode-icon" aria-hidden="true">🧠</span><span class="challenge-mode-copy"><strong>Quiz</strong><small>${quizCount} ${quizCount === 1 ? 'quiz' : 'quizzes'} ready to play</small></span><span class="challenge-mode-action">PLAY <b aria-hidden="true">›</b></span></a>
+   <a class="challenge-mode-card challenge-mode-quiz" href="/quiz"><span class="challenge-mode-icon" aria-hidden="true"><img src="/quiz-challenge.jpeg?v=1" alt=""></span><span class="challenge-mode-copy"><strong>Quiz</strong><small>${quizCount} ${quizCount === 1 ? 'quiz' : 'quizzes'} ready to play</small></span><span class="challenge-mode-action">PLAY <b aria-hidden="true">›</b></span></a>
    <article class="challenge-mode-card challenge-mode-pvp">
-    <span class="challenge-mode-icon" aria-hidden="true">⚔</span><span class="challenge-mode-copy"><strong>PvP Match</strong><small>${available ? 'Challenge another learner' : 'Arena is getting ready'}</small></span>
+    <span class="challenge-mode-icon" aria-hidden="true"><img src="/pvp-challenge.jpeg?v=1" alt=""></span><span class="challenge-mode-copy"><strong>PvP Match</strong><small>${available ? 'Challenge another learner' : 'Arena is getting ready'}</small></span>
     <div class="pvp-leaderboard-actions" data-pvp-match data-api-token="${esc(apiToken)}">
      <button class="pvp-leaderboard-join" type="button" data-pvp-join ${available ? '' : 'disabled'}>${available ? 'FIND MATCH' : 'UNAVAILABLE'}</button>
      <p class="pvp-game-status" data-pvp-status role="status" aria-live="polite">${available ? '5 rounds · 15 seconds each' : 'The course question bank needs at least five questions.'}</p>
