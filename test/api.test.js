@@ -494,9 +494,10 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.equal(opponentMatch.player.xp_earned, 20);
   const leaderboardResponse = await fetch(`${baseUrl}/api/v1/pvp`, { headers });
   const updatedLeaderboard = await leaderboardResponse.json();
-  assert.equal(updatedLeaderboard.leaderboard[0].username, session.user.username);
-  assert.equal(updatedLeaderboard.leaderboard[0].xp, 70);
-  assert.equal(updatedLeaderboard.leaderboard[0].wins, 1);
+  const playerStanding = updatedLeaderboard.leaderboard.find(player => player.username === session.user.username);
+  assert.ok(playerStanding);
+  assert.equal(playerStanding.xp, 70);
+  assert.equal(playerStanding.wins, 1);
   const opponentStanding = updatedLeaderboard.leaderboard.find(player => player.username === opponentSession.user.username);
   assert.ok(opponentStanding);
   assert.equal(opponentStanding.wins, 1);

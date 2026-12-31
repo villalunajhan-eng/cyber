@@ -18,7 +18,7 @@ A cybersecurity awareness platform built with Node.js, MongoDB, and SQLite. Node
 
 3. Visit http://localhost:3000.
 
-The administrator is created only when that email does not already exist. Set `MONGODB_URI` to the MongoDB connection string; learner and administrator accounts are stored in MongoDB and shared by the website and Android API. The connection string stays on the server. Existing SQLite users are copied into MongoDB at startup when they are not already present. `SESSION_SECRET` should be a persistent random value or website sessions will be invalidated whenever the server restarts. Quiz content, learning progress, and other app data continue to use SQLite.
+The administrator is created only when that email does not already exist. Set `MONGODB_URI` to the MongoDB connection string; learner and administrator accounts are stored in MongoDB and shared by the website and Android API. The connection string stays on the server. Existing SQLite users and learner progress are copied into MongoDB at startup without replacing records already there. `SESSION_SECRET` should be a persistent random value or website sessions will be invalidated whenever the server restarts. MongoDB stores registered learners' quiz attempts, course completions, achievements, activity, and PvP results. SQLite remains the local store for quiz/resource content and the account/session mirror used by the app.
 
 ## Android app
 

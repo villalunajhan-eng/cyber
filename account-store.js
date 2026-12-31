@@ -6,6 +6,11 @@ let client;
 let users;
 let counters;
 let translations;
+let quizResults;
+let courseCompletions;
+let achievements;
+let activities;
+let pvpResults;
 
 export async function connectAccountStore(uri) {
   if (!uri) throw new Error('MONGODB_URI is required for account storage.');
@@ -15,11 +20,26 @@ export async function connectAccountStore(uri) {
   users = database.collection('users');
   counters = database.collection('_counters');
   translations = database.collection('translations');
+  quizResults = database.collection('quiz_results');
+  courseCompletions = database.collection('course_completions');
+  achievements = database.collection('learner_achievements');
+  activities = database.collection('learner_activities');
+  pvpResults = database.collection('pvp_results');
   await Promise.all([
     users.createIndex({ email: 1 }, { unique: true }),
     users.createIndex({ username: 1 }, { unique: true }),
     users.createIndex({ localId: 1 }, { unique: true }),
     translations.createIndex({ key: 1 }, { unique: true }),
+    quizResults.createIndex({ clientAttemptId: 1 }, { unique: true, sparse: true }),
+    quizResults.createIndex({ userId: 1, completedAt: -1 }),
+    quizResults.createIndex({ userId: 1, quizId: 1 }),
+    quizResults.createIndex({ legacyResultId: 1 }, { unique: true, sparse: true }),
+    courseCompletions.createIndex({ userId: 1, courseLevel: 1 }, { unique: true }),
+    achievements.createIndex({ userId: 1, achievementKey: 1 }, { unique: true }),
+    activities.createIndex({ createdAt: -1 }),
+    pvpResults.createIndex({ legacyMatchId: 1 }, { unique: true, sparse: true }),
+    pvpResults.createIndex({ localMatchId: 1 }, { unique: true, sparse: true }),
+    pvpResults.createIndex({ status: 1, completedAt: -1 }),
   ]);
   return { users, counters };
 }
@@ -34,6 +54,196 @@ export async function importLocalAccounts(localUsers) {
     );
     await counters.updateOne({ _id: 'users' }, { $max: { seq: user.localId } }, { upsert: true });
   }
+}
+
+function requireProgressStore() {
+  if (!quizResults) throw new Error('MongoDB progress store is not connected.');
+}
+
+export async function findQuizResultByAttempt(clientAttemptId) {
+  requireProgressStore();
+  return quizResults.findOne({ clientAttemptId });
+}
+
+export async function createQuizResult(result) {
+  requireProgressStore();
+  try {
+    const inserted = await quizResults.insertOne({ ...result, completedAt: result.completedAt || new Date() });
+    return { ...result, _id: inserted.insertedId };
+  } catch (error) {
+    if (error?.code === 11000 && result.clientAttemptId) return null;
+    throw error;
+  }
+}
+
+export async function listQuizResults(userId, { limit, quizId, clientAttemptId } = {}) {
+  requireProgressStore();
+  const filter = { userId };
+  if (quizId !== undefined) filter.quizId = quizId;
+  if (clientAttemptId !== undefined) filter.clientAttemptId = clientAttemptId;
+  let cursor = quizResults.find(filter).sort({ completedAt: -1, _id: -1 });
+  if (limit !== undefined) cursor = cursor.limit(limit);
+  return cursor.toArray();
+}
+
+export async function countQuizResults(userId) {
+  requireProgressStore();
+  return quizResults.countDocuments({ userId });
+}
+
+export async function listRecentQuizResults(limit = 50) {
+  requireProgressStore();
+  return quizResults.find({}).sort({ completedAt: -1, _id: -1 }).limit(limit).toArray();
+}
+
+export async function quizResultSummary() {
+  requireProgressStore();
+  const [summary] = await quizResults.aggregate([
+    { $facet: {
+      totals: [{ $group: { _id: null, attempts: { $sum: 1 }, average: { $avg: '$percentage' } } }],
+      byQuiz: [{ $group: { _id: '$quizId', attempts: { $sum: 1 }, average: { $avg: '$percentage' } } }, { $sort: { _id: 1 } }],
+    } },
+  ]).toArray();
+  const totals = summary?.totals[0] || { attempts: 0, average: 0 };
+  return { attempts: totals.attempts, average: Math.round(totals.average || 0), byQuiz: summary?.byQuiz || [] };
+}
+
+export async function listRecentLearnerActivity(limit = 20) {
+  requireProgressStore();
+  return activities.find({}).sort({ createdAt: -1, _id: -1 }).limit(limit).toArray();
+}
+
+export async function saveCourseCompletion(userId, courseLevel, xpAwarded) {
+  requireProgressStore();
+  const result = await courseCompletions.updateOne(
+    { userId, courseLevel },
+    { $setOnInsert: { userId, courseLevel, xpAwarded, completedAt: new Date() } },
+    { upsert: true },
+  );
+  return result.upsertedCount === 1;
+}
+
+export async function listCourseCompletions(userId) {
+  requireProgressStore();
+  return courseCompletions.find({ userId }).sort({ courseLevel: 1 }).toArray();
+}
+
+export async function listAchievements(userId) {
+  requireProgressStore();
+  return achievements.find({ userId }).toArray();
+}
+
+export async function saveAchievements(userId, keys) {
+  requireProgressStore();
+  if (!keys.length) return;
+  await achievements.bulkWrite(keys.map(achievementKey => ({
+    updateOne: {
+      filter: { userId, achievementKey },
+      update: { $setOnInsert: { userId, achievementKey, earnedAt: new Date() } },
+      upsert: true,
+    },
+  })), { ordered: false });
+}
+
+export async function saveLearnerActivity(userId, type, description) {
+  requireProgressStore();
+  await activities.insertOne({ userId: userId || null, type, description, createdAt: new Date() });
+}
+
+export async function importLocalProgress({ results = [], completions = [], earnedAchievements = [], pvpMatches = [], learnerActivities = [] }) {
+  requireProgressStore();
+  for (const result of results) {
+    const { id, user_id, quiz_id, total, correct, percentage, completed_at, client_attempt_id } = result;
+    const document = {
+      userId: user_id,
+      quizId: quiz_id,
+      total,
+      correct,
+      percentage,
+      completedAt: new Date(completed_at),
+      legacyResultId: id,
+      ...(client_attempt_id ? { clientAttemptId: client_attempt_id } : {}),
+    };
+    try {
+      await quizResults.updateOne({ legacyResultId: id }, { $setOnInsert: document }, { upsert: true });
+    } catch (error) {
+      if (error?.code !== 11000) throw error;
+    }
+  }
+  for (const completion of completions) {
+    await courseCompletions.updateOne(
+      { userId: completion.user_id, courseLevel: completion.course_level },
+      { $setOnInsert: { userId: completion.user_id, courseLevel: completion.course_level, xpAwarded: completion.xp_awarded, completedAt: new Date(completion.completed_at) } },
+      { upsert: true },
+    );
+  }
+  await Promise.all(earnedAchievements.map(item => achievements.updateOne(
+    { userId: item.user_id, achievementKey: item.achievement_key },
+    { $setOnInsert: { userId: item.user_id, achievementKey: item.achievement_key, earnedAt: new Date(item.earned_at) } },
+    { upsert: true },
+  )));
+  for (const match of pvpMatches) {
+    await pvpResults.updateOne(
+      { legacyMatchId: match.id },
+      { $setOnInsert: match },
+      { upsert: true },
+    );
+  }
+  for (const item of learnerActivities) {
+    await activities.updateOne(
+      { legacyActivityId: item.legacyActivityId },
+      { $setOnInsert: item },
+      { upsert: true },
+    );
+  }
+}
+
+export async function savePvpMatchResult(match) {
+  requireProgressStore();
+  await pvpResults.updateOne(
+    { localMatchId: match.localMatchId },
+    { $setOnInsert: { ...match, completedAt: match.completedAt || new Date() } },
+    { upsert: true },
+  );
+}
+
+export async function pvpLeaderboard() {
+  requireProgressStore();
+  const grouped = await pvpResults.aggregate([
+    { $match: { status: { $in: ['completed', 'draw'] } } },
+    { $unwind: '$players' },
+    { $group: {
+      _id: '$players.userId',
+      username: { $last: '$players.username' },
+      xp: { $sum: '$players.xp' },
+      wins: { $sum: { $cond: ['$players.won', 1, 0] } },
+    } },
+    { $lookup: { from: 'users', localField: '_id', foreignField: 'localId', as: 'account' } },
+    { $unwind: '$account' },
+    { $match: { 'account.role': 'user', 'account.status': 'active' } },
+    { $project: { _id: 1, username: '$account.username', xp: 1, wins: 1 } },
+    { $sort: { xp: -1, wins: -1, username: 1 } },
+  ]).toArray();
+  let rank = 0;
+  let previousXp = null;
+  let previousWins = null;
+  return grouped.map((player, index) => {
+    if (player.xp !== previousXp || player.wins !== previousWins) rank = index + 1;
+    previousXp = player.xp;
+    previousWins = player.wins;
+    return { id: player._id, username: player.username, xp: player.xp, wins: player.wins, rank };
+  });
+}
+
+export async function pvpExperience(userId) {
+  requireProgressStore();
+  const [total] = await pvpResults.aggregate([
+    { $match: { status: { $in: ['completed', 'draw'] }, 'players.userId': userId } },
+    { $unwind: '$players' },
+    { $match: { 'players.userId': userId } },
+    { $group: { _id: null, xp: { $sum: '$players.xp' } } },
+  ]).toArray();
+  return total?.xp || 0;
 }
 
 export async function findAccount(identity) {
