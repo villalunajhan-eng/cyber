@@ -21,6 +21,11 @@
   const feedback = root.querySelector('[data-pvp-feedback]');
   const forfeitButton = root.querySelector('[data-pvp-forfeit]');
   const result = root.querySelector('[data-pvp-result]');
+  const roundResultPanel = root.querySelector('[data-pvp-round-result]');
+  const roundResultNumber = root.querySelector('[data-pvp-round-result-number]');
+  const roundResultOutcome = root.querySelector('[data-pvp-round-result-outcome]');
+  const roundResultCorrect = root.querySelector('[data-pvp-round-result-correct]');
+  const roundResultDetails = root.querySelector('[data-pvp-round-result-details]');
   const returnLink = root.querySelector('[data-pvp-return]');
   let matchId = null;
   let pollHandle = null;
@@ -28,6 +33,8 @@
   let requestingAnswer = false;
   let timerEndsAt = 0;
   let matchRevealPending = false;
+  let lastShownRoundResult = 0;
+  let showingRoundResult = false;
   if (searchScreen) document.body.append(searchScreen);
 
   async function request(path, options = {}) {
@@ -91,8 +98,8 @@
   async function showMatchFound(match) {
     if (matchRevealPending) return;
     if (!searchScreen) {
-      renderMatch(match);
-      if (match.status === 'pending') scheduleMatchPoll();
+      const showingResult = renderMatch(match);
+      if (match.status === 'pending' && !showingResult) scheduleMatchPoll();
       return;
     }
     matchRevealPending = true;
@@ -111,10 +118,22 @@
   }
 
   function renderMatch(match) {
+    if (showingRoundResult) return true;
+    if (match.round_result && match.round_result.number > lastShownRoundResult) {
+      lastShownRoundResult = match.round_result.number;
+      showRoundResult(match);
+      return true;
+    }
+    renderMatchState(match);
+    return false;
+  }
+
+  function renderMatchState(match) {
     matchId = match.match_id;
     if (searchScreen) searchScreen.hidden = true;
     if (joinButton) joinButton.hidden = true;
     if (cancelButton) cancelButton.hidden = true;
+    if (roundResultPanel) roundResultPanel.hidden = true;
     panel.hidden = false;
     roundLabel.textContent = `ROUND ${Math.min(match.round, match.total_rounds)} OF ${match.total_rounds}`;
     playerScore.textContent = `You ${match.player.score}`;
@@ -153,24 +172,79 @@
     for (const [letter, text] of Object.entries(match.question?.choices || {})) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'pvp-answer-choice';
+      const selected = match.player.answer === letter;
+      button.className = `pvp-answer-choice${selected ? ' is-selected' : ''}`;
+      button.dataset.answer = letter;
+      button.setAttribute('aria-pressed', String(selected));
       button.disabled = match.player.answered;
       button.textContent = `${letter}. ${text}`;
       button.addEventListener('click', () => submitAnswer(match.question.number, letter));
       choices.append(button);
     }
     feedback.textContent = match.player.answered
-      ? match.opponent.answered ? 'Both answers are in. Moving to the next round…' : 'Answer locked in. Waiting for your opponent…'
+      ? match.opponent.answered ? 'Both answers are locked. The timer will reveal the result…' : 'Answer locked in. Waiting for the round to end…'
       : 'Choose your answer before the timer ends.';
     updateTimer(match.round_ends_at);
     if (!tickHandle) tickHandle = setInterval(() => updateTimer(), 200);
     if (status) status.textContent = 'Match in progress.';
   }
 
+  function showRoundResult(match) {
+    const round = match.round_result;
+    stopPolling();
+    showingRoundResult = true;
+    matchId = match.match_id;
+    panel.hidden = false;
+    result.hidden = true;
+    forfeitButton.hidden = true;
+    roundLabel.textContent = `ROUND ${round.number} COMPLETE`;
+    timerLabel.textContent = 'REVEAL';
+    playerScore.textContent = `You ${match.player.score}`;
+    opponentScore.textContent = `${match.opponent.username} ${match.opponent.score}`;
+    questionLabel.textContent = round.question;
+    choices.replaceChildren();
+    for (const [letter, text] of Object.entries(round.choices)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `pvp-answer-choice${letter === round.correct_answer ? ' is-correct' : ''}${letter === round.player.answer ? ' is-selected' : ''}`;
+      button.disabled = true;
+      button.textContent = `${letter}. ${text}`;
+      choices.append(button);
+    }
+
+    roundResultNumber.textContent = `ROUND ${round.number}`;
+    roundResultOutcome.textContent = round.player.correct && round.opponent.correct
+      ? 'Both players scored a point!'
+      : round.player.correct
+        ? 'You scored a point!'
+        : round.opponent.correct
+          ? `${match.opponent.username} scored a point!`
+          : 'No points this round.';
+    roundResultCorrect.textContent = `Correct answer: ${round.correct_answer}. ${round.correct_text}`;
+    const playerAnswer = round.player.answer
+      ? `You: ${round.player.answer}${round.player.correct ? ' (correct)' : ' (incorrect)'}`
+      : 'You: no answer';
+    const opponentAnswer = round.opponent.answer
+      ? `${match.opponent.username}: ${round.opponent.answer}${round.opponent.correct ? ' (correct)' : ' (incorrect)'}`
+      : `${match.opponent.username}: no answer`;
+    roundResultDetails.textContent = `${playerAnswer} · ${opponentAnswer}`;
+    roundResultPanel.hidden = false;
+    feedback.textContent = 'Next round starting…';
+
+    setTimeout(() => {
+      showingRoundResult = false;
+      roundResultPanel.hidden = true;
+      renderMatchState(match);
+      if (match.status === 'pending') scheduleMatchPoll();
+    }, 2400);
+  }
+
   function updateTimer(endsAt) {
     timerEndsAt = endsAt || timerEndsAt;
     if (!timerEndsAt) return;
-    timerLabel.textContent = `${Math.max(0, Math.ceil((timerEndsAt - Date.now()) / 1000))}s`;
+    const seconds = Math.max(0, Math.ceil((timerEndsAt - Date.now()) / 1000));
+    timerLabel.textContent = seconds ? `${seconds}s` : 'REVEALING';
+    if (!seconds) feedback.textContent = 'Time is up. Revealing the answer…';
   }
 
   async function refreshLeaderboard() {
@@ -242,8 +316,8 @@
       if (!matchId) return;
       try {
         const match = await request(`/api/v1/pvp/matches/${matchId}`);
-        renderMatch(match);
-        if (match.status === 'pending') scheduleMatchPoll();
+        const showingResult = renderMatch(match);
+        if (match.status === 'pending' && !showingResult) scheduleMatchPoll();
       } catch (error) {
         feedback.textContent = error.message;
         scheduleMatchPoll();
@@ -254,14 +328,20 @@
   async function submitAnswer(questionNumber, answer) {
     if (requestingAnswer || !matchId) return;
     requestingAnswer = true;
-    for (const choice of choices.querySelectorAll('button')) choice.disabled = true;
+    for (const choice of choices.querySelectorAll('button')) {
+      choice.disabled = true;
+      const selected = choice.dataset.answer === answer;
+      choice.classList.toggle('is-selected', selected);
+      choice.setAttribute('aria-pressed', String(selected));
+    }
+    feedback.textContent = 'Answer locked in. Waiting for the round to end…';
     try {
       const match = await request(`/api/v1/pvp/matches/${matchId}/answer`, {
         method: 'POST',
         body: JSON.stringify({ question_number: questionNumber, answer })
       });
-      renderMatch(match);
-      if (match.status === 'pending') scheduleMatchPoll();
+      const showingResult = renderMatch(match);
+      if (match.status === 'pending' && !showingResult) scheduleMatchPoll();
     } catch (error) {
       feedback.textContent = error.message;
       scheduleMatchPoll();
@@ -325,8 +405,8 @@
     document.documentElement.classList.add('pvp-match-active');
     request(`/api/v1/pvp/matches/${initialMatchId}`)
       .then(match => {
-        renderMatch(match);
-        if (match.status === 'pending') scheduleMatchPoll();
+        const showingResult = renderMatch(match);
+        if (match.status === 'pending' && !showingResult) scheduleMatchPoll();
       })
       .catch(error => {
         feedback.textContent = error.message;

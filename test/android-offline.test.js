@@ -104,10 +104,11 @@ async function createAppHarness(initialUser = null, initialPath = '/', initialSe
     }),
     console,
     setTimeout,
+    clearTimeout,
   };
   vm.runInNewContext(script, context, { filename: 'android/app/src/main/assets/app.js' });
   await new Promise((resolve) => setImmediate(resolve));
-  return { app, body, documentElement, handlers, location, window, attempts, get localUser() { return localUser; } };
+  return { app, body, documentElement, handlers, location, nativeApi, window, attempts, get localUser() { return localUser; } };
 }
 
 test('start page uses the website splash without rendering the old landing hero', async () => {
@@ -181,6 +182,49 @@ test('a saved offline account can sign in without a connection', async () => {
   });
   assert.equal(harness.location.pathname, '/dashboard');
   assert.match(harness.app.innerHTML, /Offline mode/);
+});
+
+test('Android sign-in shows an explicit spinner while the request is pending', async () => {
+  const harness = await createAppHarness(null, '/login');
+  let requestId;
+  harness.nativeApi.request = (id) => { requestId = id; };
+  const classes = new Set();
+  const button = {
+    disabled: false,
+    isConnected: true,
+    dataset: {},
+    innerHTML: '',
+    textContent: 'Sign in to CyberWise',
+    classList: {
+      add: (name) => classes.add(name),
+      contains: (name) => classes.has(name),
+      remove: (name) => classes.delete(name),
+    },
+    setAttribute() {},
+    removeAttribute() {},
+  };
+  const form = {
+    dataset: { form: 'login' },
+    values: { identity: 'learner', password: 'SafePassword2026' },
+    getAttribute: () => null,
+    querySelector: () => button,
+  };
+  const submission = harness.handlers.get('submit')({
+    target: { closest: () => form },
+    preventDefault() {},
+  });
+
+  assert.ok(requestId);
+  assert.equal(button.disabled, true);
+  assert.ok(classes.has('is-loading'));
+  assert.match(button.innerHTML, /class="auth-submit-spinner"/);
+  assert.match(button.innerHTML, /Signing in…/);
+
+  harness.window.__apiResponse(requestId, 401, JSON.stringify({ error: 'Invalid account.' }), '');
+  await submission;
+  assert.equal(button.disabled, false);
+  assert.equal(button.textContent, 'Sign in to CyberWise');
+  assert.equal(classes.has('is-loading'), false);
 });
 
 test('guest access uses offline content without saving accounts, quiz attempts, or progress', async () => {

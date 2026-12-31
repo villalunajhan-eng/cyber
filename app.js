@@ -160,7 +160,7 @@ const learnerBottomNav=`<nav class="dashboard-home-nav" aria-label="Dashboard na
  const admin=user?.role==='admin',userMember=user?.role==='user',bodyClass=admin?'admin-body':userMember?(pvpMatchMode?'member-body pvp-match-body':learnerHome?'member-body learner-body':'member-body'):'';
  const dashboardTopbar=`<header class="dashboard-topbar">${logo}<div class="dashboard-account-actions"><a class="nav-quiz" href="/pvp">Challenges </a><span class="navuser">${esc(user?.full_name||'')}</span>${logout}</div></header>`;
  const pageNav=pvpMatchMode||title==='Start learning'?'':bottomNavPage?learnerBottomNav:nav,appFrameClass=pvpMatchMode?'pvp-match-app':title==='Start learning'?'start-learning-page':admin?'admin-app':learnerHome?'learner-app':'';
- return `<!doctype html><html lang="${user?.language==='tl'?'tl-PH':'en'}" data-language="${user?(user.language==='tl'?'tl':'en'):''}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f8ef"><title>${esc(title)} · CyberWise</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/cyberwise.css?v=pvp-match-screen-v2"></head><body class="${bodyClass}">${pageNav}${title==='Start learning'?'<section class="start-learning-overlay"><p class="start-overlay-kicker">WELCOME TO CYBERWISE</p><h1>Learn about cybercrime</h1><p>Spot scams, understand online threats, and learn safer habits.</p><a href="/register">Start learning</a><a class="start-learning-account-login" href="/login">Already have an account? Log In</a></section>':''}<div class="app-frame ${appFrameClass}"><main>${flash?`<div class="flash">${esc(flash)}</div>`:''}${body}${body.includes('data-pvp-match')?'<script src="/pvp.js?v=pvp-match-screen-v2" defer></script>':''}${body.includes('class="quiz-form"')||body.includes('class="result"')?'<script src="/rive.js?v=rive-2.59" defer></script><script src="/quiz-coach.js?v=quiz-mascot-lipsync-v4" defer></script>':''}${body.includes('class="login-arrival"')||body.includes('class="dash-guardian"')?'<script src="/welcome.js?v=dashboard-refresh-v1" defer></script>':''}</main></div><script src="/language.js?v=language-v1" defer></script></body></html>`;
+ return `<!doctype html><html lang="${user?.language==='tl'?'tl-PH':'en'}" data-language="${user?(user.language==='tl'?'tl':'en'):''}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f8ef"><title>${esc(title)} · CyberWise</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/cyberwise.css?v=pvp-round-reveal-v3"></head><body class="${bodyClass}">${pageNav}${title==='Start learning'?'<section class="start-learning-overlay"><p class="start-overlay-kicker">WELCOME TO CYBERWISE</p><h1>Learn about cybercrime</h1><p>Spot scams, understand online threats, and learn safer habits.</p><a href="/register">Start learning</a><a class="start-learning-account-login" href="/login">Already have an account? Log In</a></section>':''}<div class="app-frame ${appFrameClass}"><main>${flash?`<div class="flash">${esc(flash)}</div>`:''}${body}${body.includes('data-pvp-match')?'<script src="/pvp.js?v=pvp-round-reveal-v3" defer></script>':''}${body.includes('class="quiz-form"')||body.includes('class="result"')?'<script src="/rive.js?v=rive-2.59" defer></script><script src="/quiz-coach.js?v=quiz-mascot-lipsync-v4" defer></script>':''}${body.includes('class="login-arrival"')||body.includes('class="dash-guardian"')?'<script src="/welcome.js?v=dashboard-refresh-v1" defer></script>':''}</main></div><script src="/language.js?v=language-v1" defer></script></body></html>`;
 }
 function layout(req,title,body,flash=''){let u=currentUser(req);if(u)u.csrf=tokenFor(req);return pageV2(title,body,u,flash)}
 function tokenFor(req){return req._csrf ||= randomBytes(20).toString('hex');}
@@ -261,9 +261,8 @@ function pvpQuestionCount(){return one("SELECT count(*) n FROM questions q JOIN 
 function advancePvpMatch(matchId,now=Date.now()){
  let match=one('SELECT * FROM pvp_matches WHERE id=?',matchId);
  while(match?.status==='pending'){
-  const answers=one('SELECT count(*) n FROM pvp_match_answers WHERE match_id=? AND question_number=?',matchId,match.current_round).n;
-  if(answers<2&&now<match.round_ends_at)break;
-  const nextStartedAt=answers===2?now:match.round_ends_at;
+  if(now<match.round_ends_at)break;
+  const nextStartedAt=match.round_ends_at;
   if(match.current_round>=PVP_QUESTION_COUNT){
    const winnerId=match.player_one_score===match.player_two_score?null:match.player_one_score>match.player_two_score?match.player_one_id:match.player_two_id;
    const playerOneXp=match.player_one_score*PVP_CORRECT_XP+(winnerId===match.player_one_id?PVP_WIN_XP:0),playerTwoXp=match.player_two_score*PVP_CORRECT_XP+(winnerId===match.player_two_id?PVP_WIN_XP:0);
@@ -294,17 +293,28 @@ function publicPvpMatch(matchId,user){
  const existing=one('SELECT * FROM pvp_matches WHERE id=? AND (player_one_id=? OR player_two_id=?)',matchId,user.id,user.id);
  if(!existing)throw new ApiError(404,'PvP match not found.');
  const match=advancePvpMatch(matchId),playerOne=match.player_one_id===user.id,opponentId=playerOne?match.player_two_id:match.player_one_id,opponent=one('SELECT username FROM users WHERE id=?',opponentId),score=playerOne?match.player_one_score:match.player_two_score,opponentScore=playerOne?match.player_two_score:match.player_one_score,playerXp=playerOne?match.player_one_xp:match.player_two_xp,opponentXp=playerOne?match.player_two_xp:match.player_one_xp;
- let question=null,myAnswered=false,opponentAnswered=false;
+ let question=null,myAnswer=null,opponentAnswer=null,roundResult=null;
  if(match.status==='pending'){
   const stored=one('SELECT question_key,question,a,b,c,d,category FROM pvp_match_questions WHERE match_id=? AND question_number=?',match.id,match.current_round);
   if(stored){
    const translated=courseQuestionByKey.get(stored.question_key),useTagalog=user.language==='tl'&&translated?.question_tl;
    question={number:match.current_round,total:PVP_QUESTION_COUNT,text:useTagalog?translated.question_tl:stored.question,choices:useTagalog?translated.choices_tl:{A:stored.a,B:stored.b,C:stored.c,D:stored.d},category:stored.category};
-   myAnswered=Boolean(one('SELECT 1 found FROM pvp_match_answers WHERE match_id=? AND question_number=? AND user_id=?',match.id,match.current_round,user.id));
-   opponentAnswered=Boolean(one('SELECT 1 found FROM pvp_match_answers WHERE match_id=? AND question_number=? AND user_id=?',match.id,match.current_round,opponentId));
+   myAnswer=one('SELECT answer,is_correct FROM pvp_match_answers WHERE match_id=? AND question_number=? AND user_id=?',match.id,match.current_round,user.id);
+   opponentAnswer=one('SELECT answer,is_correct FROM pvp_match_answers WHERE match_id=? AND question_number=? AND user_id=?',match.id,match.current_round,opponentId);
   }
  }
- return {match_id:match.id,status:match.status,round:match.current_round,total_rounds:PVP_QUESTION_COUNT,round_started_at:match.round_started_at,round_ends_at:match.round_ends_at,player:{username:user.username,score,xp_earned:playerXp||score*PVP_CORRECT_XP,answered:myAnswered},opponent:{username:opponent.username,score:opponentScore,xp_earned:opponentXp||opponentScore*PVP_CORRECT_XP,answered:opponentAnswered},winner_id:match.winner_id,won:match.winner_id===user.id,question};
+ const visibleScore=score-(myAnswer?.is_correct?1:0),visibleOpponentScore=opponentScore-(opponentAnswer?.is_correct?1:0);
+ const closedRound=match.status==='completed'||match.status==='draw'?match.current_round:match.current_round-1;
+ if(closedRound>0){
+  const stored=one('SELECT question_key,question,a,b,c,d,correct,category FROM pvp_match_questions WHERE match_id=? AND question_number=?',match.id,closedRound);
+  if(stored){
+   const translated=courseQuestionByKey.get(stored.question_key),choices=user.language==='tl'&&translated?.question_tl?translated.choices_tl:{A:stored.a,B:stored.b,C:stored.c,D:stored.d};
+   const playerAnswer=one('SELECT answer,is_correct FROM pvp_match_answers WHERE match_id=? AND question_number=? AND user_id=?',match.id,closedRound,user.id);
+   const opponentAnswer=one('SELECT answer,is_correct FROM pvp_match_answers WHERE match_id=? AND question_number=? AND user_id=?',match.id,closedRound,opponentId);
+   roundResult={number:closedRound,question:user.language==='tl'&&translated?.question_tl?translated.question_tl:stored.question,choices,correct_answer:stored.correct,correct_text:choices[stored.correct],player:{answer:playerAnswer?.answer||null,correct:Boolean(playerAnswer?.is_correct)},opponent:{answer:opponentAnswer?.answer||null,correct:Boolean(opponentAnswer?.is_correct)}};
+  }
+ }
+ return {match_id:match.id,status:match.status,round:match.current_round,total_rounds:PVP_QUESTION_COUNT,round_started_at:match.round_started_at,round_ends_at:match.round_ends_at,player:{username:user.username,score:visibleScore,xp_earned:match.status==='pending'?visibleScore*PVP_CORRECT_XP:playerXp||score*PVP_CORRECT_XP,answered:Boolean(myAnswer),answer:myAnswer?.answer||null},opponent:{username:opponent.username,score:visibleOpponentScore,xp_earned:match.status==='pending'?visibleOpponentScore*PVP_CORRECT_XP:opponentXp||opponentScore*PVP_CORRECT_XP,answered:Boolean(opponentAnswer)},winner_id:match.winner_id,won:match.winner_id===user.id,question,round_result:roundResult};
 }
 function pvpLeaderboardRows(){
  let rank=0,previousXp=null,previousWins=null;

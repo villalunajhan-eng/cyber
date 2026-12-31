@@ -503,7 +503,7 @@ body.auth-body:has(form[action="/login"]) form[action="/demo-login"] button:afte
  body.auth-body:has(form[action="/login"]) .auth-panel .auth-tip,body.auth-body:has(form[action="/register"]) .auth-panel .auth-tip{display:none}
  body.auth-body:has(form[action="/login"]) .auth-panel .demo-login{margin-top:8px;padding:8px 10px}
  body.auth-body:has(form[action="/login"]) .auth-panel .demo-login>p{margin-bottom:5px;font-size:.68rem}
- body.auth-body:has(form[action="/login"]) .auth-panel .demo-login button{padding:7px 10px;font-size:0}
+ body.auth-body:has(form[action="/login"]) .auth-panel .demo-login button{min-height:34px;padding:7px 10px;font-size:.7rem;line-height:1.35;white-space:normal}
  body.auth-body:has(form[action="/login"]) .auth-panel .demo-login>small{margin-top:4px;font-size:.56rem}
 }
 @media(max-height:720px){
@@ -829,6 +829,17 @@ body.auth-body:has(form[action="/login"]) form[action="/demo-login"] button:afte
 .pvp-match-choices .pvp-answer-choice{padding:9px 10px;border:1px solid #dce8d6;border-radius:9px;background:#fff;color:#435b3f;text-align:left;font-size:.65rem;line-height:1.4;cursor:pointer}
 .pvp-match-choices .pvp-answer-choice:hover:not(:disabled){border-color:#85b975;background:#f4faef}
 .pvp-match-choices .pvp-answer-choice:disabled{opacity:.68;cursor:default}
+.pvp-match-choices .pvp-answer-choice.is-selected{border-color:#73b95a;background:#e5f7dc;color:#285d24;box-shadow:inset 0 0 0 1px #73b95a}
+.pvp-match-choices .pvp-answer-choice.is-correct{border-color:#73b95a;background:#e5f7dc;color:#285d24;opacity:1}
+.pvp-match-choices .pvp-answer-choice.is-selected:not(.is-correct){border-color:#cf7e66;background:#fff0eb;color:#8f4938}
+.pvp-round-result[hidden]{display:none!important}
+.pvp-round-result{display:grid;gap:6px;margin-top:8px;padding:13px;border:1px solid #8fc66f;border-radius:13px;background:linear-gradient(135deg,#eff9e9,#e2f5d8);color:#315e2c;text-align:center;animation:pvp-round-reveal .55s cubic-bezier(.18,.8,.25,1) both}
+.pvp-round-result>span{font-size:.61rem;font-weight:900;letter-spacing:.15em}
+.pvp-round-result>strong{font-size:1rem;animation:pvp-round-winner .75s .12s ease-out both}
+.pvp-round-result>p{margin:0!important;color:#335f2d!important;font-size:.69rem!important;font-weight:800}
+.pvp-round-result>small{color:#607b58;font-size:.59rem;line-height:1.45}
+@keyframes pvp-round-reveal{from{opacity:0;transform:translateY(12px) scale(.94)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes pvp-round-winner{0%{transform:scale(.75);opacity:0}65%{transform:scale(1.12);opacity:1}100%{transform:scale(1)}}
 .pvp-match-feedback{margin:8px 0 0!important;color:#75856e!important;font-size:.6rem!important}
 .pvp-match-forfeit{color:#a05b55}
 .pvp-match-result{margin-top:10px;padding:10px;border-radius:10px;background:#eff7e9;color:#386b31;font-size:.73rem;font-weight:800;line-height:1.5}
@@ -1609,5 +1620,10 @@ body.pvp-match-body .pvp-match-app main{display:flex;width:100%;height:100dvh;mi
 .pvp-match-page .pvp-match-result{margin-top:auto;border:1px solid #a9d68142;background:#a9d68112;color:#d7f0b0;font-size:.88rem}
 .pvp-match-return[hidden]{display:none}
 .pvp-match-return{display:flex;align-items:center;justify-content:center;min-height:45px;padding:0 16px;border:1px solid #a9d681;border-radius:12px;background:#a9d681;color:#15321f;text-decoration:none;font-size:.74rem;font-weight:850}
+.pvp-match-page .pvp-match-choices .pvp-answer-choice.is-selected,.pvp-match-page .pvp-match-choices .pvp-answer-choice.is-correct{border-color:#83d166;background:#234b32;color:#eaffd8;box-shadow:inset 0 0 0 1px #83d166;opacity:1}
+.pvp-match-page .pvp-match-choices .pvp-answer-choice.is-selected:not(.is-correct){border-color:#e48a70;background:#4b2b2c;color:#ffe0d6}
+.pvp-match-page .pvp-round-result{border-color:#83d166;background:linear-gradient(135deg,#173b2b,#214332);color:#eaffd8;box-shadow:0 10px 32px #0003}
+.pvp-match-page .pvp-round-result>p{color:#d7f0c4!important}
+.pvp-match-page .pvp-round-result>small{color:#b4c9a8}
 @media(max-height:700px){.pvp-match-page{gap:8px;padding-top:calc(env(safe-area-inset-top,0px) + 8px);padding-bottom:calc(env(safe-area-inset-bottom,0px) + 8px)}.pvp-match-page-intro{padding:2px}.pvp-match-page .pvp-match-panel-full{gap:8px}.pvp-match-page .pvp-match-choices{gap:6px}.pvp-match-page .pvp-match-choices .pvp-answer-choice{min-height:44px;padding:9px 11px}}
 @media(prefers-reduced-motion:reduce){.pvp-match-page *{scroll-behavior:auto!important}}

@@ -36,8 +36,9 @@
     .app-loading{min-height:60vh;display:grid;place-items:center;color:#667783}
     .auth-form .auth-submit{cursor:pointer}
     .auth-form .auth-submit.is-loading{display:flex;align-items:center;justify-content:center;gap:10px;font-size:.88rem!important;cursor:wait;opacity:.92}
-    .auth-form .auth-submit.is-loading:after{display:none!important;content:none!important}
-    .auth-form .auth-submit.is-loading:before{content:"";width:16px;height:16px;flex:none;border:2px solid #ffffff75;border-top-color:#fff;border-radius:50%;animation:auth-button-spin .7s linear infinite}
+    .auth-form .auth-submit.is-loading:before,.auth-form .auth-submit.is-loading:after{display:none!important;content:none!important}
+    .auth-submit-spinner{box-sizing:border-box;display:inline-block;width:18px;height:18px;flex:none;border:2px solid #ffffff75;border-top-color:#fff;border-right-color:#fff;border-radius:50%;animation:auth-button-spin .7s linear infinite}
+    .auth-submit-label{font-size:.88rem!important;line-height:1.2}
     .auth-form .auth-submit:disabled{transform:none}
     @keyframes auth-button-spin{to{transform:rotate(360deg)}}
     .app-footer{padding:25px;text-align:center;color:#87959a;font-size:.78rem}

@@ -365,6 +365,11 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.equal(paired.match.round, 1);
   assert.equal(paired.match.total_rounds, 5);
   assert.equal(Object.hasOwn(paired.match.question, 'correct_answer'), false);
+  const expirePvpRound = () => {
+    const database = new DatabaseSync(join(directory, 'test.sqlite'));
+    database.prepare('UPDATE pvp_matches SET round_ends_at=? WHERE id=?').run(Date.now() - 1, matchId);
+    database.close();
+  };
   const invalidAnswer = await fetch(`${baseUrl}/api/v1/pvp/matches/${matchId}/answer`, {
     method: 'POST',
     headers: opponentHeaders,
@@ -384,6 +389,12 @@ test('native API shares learner data with the website and protects quiz answers'
       body: JSON.stringify({ question_number: round, answer: courseQuestion.correct })
     });
     assert.equal(firstAnswer.status, 200);
+    const firstAnswerState = await firstAnswer.json();
+    assert.equal(firstAnswerState.round, round);
+    assert.equal(firstAnswerState.player.answered, true);
+    assert.equal(firstAnswerState.player.answer, courseQuestion.correct);
+    assert.equal(firstAnswerState.player.score, round - 1);
+    assert.equal(firstAnswerState.player.xp_earned, (round - 1) * 10);
     if (round === 1) {
       const duplicateAnswer = await fetch(`${baseUrl}/api/v1/pvp/matches/${matchId}/answer`, {
         method: 'POST',
@@ -396,9 +407,23 @@ test('native API shares learner data with the website and protects quiz answers'
     const secondAnswer = await fetch(`${baseUrl}/api/v1/pvp/matches/${matchId}/answer`, {
       method: 'POST',
       headers: opponentHeaders,
-      body: JSON.stringify({ question_number: round, answer: wrongChoice })
+      body: JSON.stringify({ question_number: round, answer: round === 2 ? courseQuestion.correct : wrongChoice })
     });
     assert.equal(secondAnswer.status, 200);
+    const lockedRoundResponse = await fetch(`${baseUrl}/api/v1/pvp/matches/${matchId}`, { headers });
+    const lockedRound = await lockedRoundResponse.json();
+    assert.equal(lockedRound.round, round);
+    assert.equal(lockedRound.player.score, round - 1);
+    assert.equal(lockedRound.opponent.score, round > 2 ? 1 : 0);
+    assert.equal(lockedRound.round_result?.number ?? null, round === 1 ? null : round - 1);
+    expirePvpRound();
+    const revealedResponse = await fetch(`${baseUrl}/api/v1/pvp/matches/${matchId}`, { headers });
+    const revealed = await revealedResponse.json();
+    assert.equal(revealed.round_result.number, round);
+    assert.equal(revealed.round_result.correct_answer, courseQuestion.correct);
+    assert.equal(revealed.round_result.player.correct, true);
+    assert.equal(revealed.round_result.opponent.correct, round === 2);
+    assert.equal(revealed.opponent.score, round >= 2 ? 1 : 0);
   }
   const finalMatchResponse = await fetch(`${baseUrl}/api/v1/pvp/matches/${matchId}`, { headers });
   const finalMatch = await finalMatchResponse.json();
@@ -412,9 +437,10 @@ test('native API shares learner data with the website and protects quiz answers'
   const activeChallengeHtml = await activeChallenge.text();
   assert.match(activeChallengeHtml, /data-pvp-match/);
   assert.match(activeChallengeHtml, /data-pvp-search/);
+  assert.match(activeChallengeHtml, /data-pvp-round-result/);
   assert.match(activeChallengeHtml, /Cancel search/);
   assert.match(activeChallengeHtml, /Find a match/);
-  assert.match(activeChallengeHtml, /\/pvp\.js\?v=pvp-match-screen-v2/);
+  assert.match(activeChallengeHtml, /\/pvp\.js\?v=pvp-round-reveal-v3/);
   const dedicatedMatchPage = await fetch(`${baseUrl}/pvp/match/${matchId}`, {
     headers: { Cookie: websiteCookies.map(cookie => cookie.split(';', 1)[0]).join('; ') }
   });
@@ -422,16 +448,21 @@ test('native API shares learner data with the website and protects quiz answers'
   const dedicatedMatchHtml = await dedicatedMatchPage.text();
   assert.match(dedicatedMatchHtml, /class="member-body pvp-match-body"/);
   assert.match(dedicatedMatchHtml, /data-pvp-match-id="\d+"/);
-  assert.match(dedicatedMatchHtml, /pvp-match-screen-v2/);
+  assert.match(dedicatedMatchHtml, /pvp-round-reveal-v3/);
   assert.doesNotMatch(dedicatedMatchHtml, /class="dashboard-home-nav"/);
   const pvpScript = await fetch(`${baseUrl}/pvp.js`);
   assert.equal(pvpScript.status, 200);
   const pvpScriptText = await pvpScript.text();
   assert.match(pvpScriptText, /submitAnswer/);
   assert.match(pvpScriptText, /showMatchFound/);
+  assert.match(pvpScriptText, /showRoundResult/);
+  assert.match(pvpScriptText, /is-selected/);
   const pvpStyles = await fetch(`${baseUrl}/cyberwise.css`);
   assert.equal(pvpStyles.status, 200);
-  assert.match(await pvpStyles.text(), /pvp-search-roll/);
+  const pvpStylesText = await pvpStyles.text();
+  assert.match(pvpStylesText, /pvp-search-roll/);
+  assert.match(pvpStylesText, /pvp-round-reveal/);
+  assert.match(pvpStylesText, /pvp-answer-choice\.is-selected/);
   const secondQueue = await fetch(`${baseUrl}/api/v1/pvp/queue`, {
     method: 'POST',
     headers,

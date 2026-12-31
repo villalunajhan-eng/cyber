@@ -68,6 +68,12 @@
    <p class="pvp-match-opponent" data-pvp-opponent>Opponent</p>
    <h3 data-pvp-question>Loading match…</h3>
    <div class="pvp-match-choices" data-pvp-choices></div>
+   <div class="pvp-round-result" data-pvp-round-result hidden aria-live="polite">
+    <span data-pvp-round-result-number></span>
+    <strong data-pvp-round-result-outcome></strong>
+    <p data-pvp-round-result-correct></p>
+    <small data-pvp-round-result-details></small>
+   </div>
    <p class="pvp-match-feedback" data-pvp-feedback role="status"></p>
    <button class="pvp-match-forfeit" type="button" data-pvp-forfeit>Forfeit match</button>
    <div class="pvp-match-result" data-pvp-result hidden></div>

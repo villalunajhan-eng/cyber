@@ -811,7 +811,8 @@
         submit.dataset.originalLabel = submit.textContent.trim();
         submit.classList.add('is-loading');
         submit.setAttribute('aria-busy', 'true');
-        submit.textContent = form.dataset.form === 'login' ? 'Signing in…' : 'Creating account…';
+        const loadingLabel = form.dataset.form === 'login' ? 'Signing in…' : 'Creating account…';
+        submit.innerHTML = `<span class="auth-submit-spinner" aria-hidden="true"></span><span class="auth-submit-label">${loadingLabel}</span>`;
       }
     }
     try {
