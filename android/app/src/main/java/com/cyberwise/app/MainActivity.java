@@ -2412,27 +2412,11 @@ public final class MainActivity extends Activity {
                 addText(leaderboard, "The leaderboard starts with the first match.", 14,
                         Color.WHITE, false);
             } else {
-                int visibleCount = Math.min(8, players.length());
-                for (int i = 0; i < visibleCount; i++) {
+                for (int i = 0; i < players.length(); i++) {
                     JSONObject player = players.optJSONObject(i);
                     if (player != null) {
                         addPvpLeaderboardRow(leaderboard, player, i + 1, false);
                     }
-                }
-                int myRank = response.optInt("my_rank", 0);
-                if (myRank > visibleCount) {
-                    addText(leaderboard, "YOUR POSITION", 11, Color.rgb(255, 238, 174), true);
-                    JSONObject player = new JSONObject();
-                    try {
-                        player.put("rank", myRank);
-                        player.put("username", currentUser == null
-                                ? "You" : currentUser.optString("username", "You"));
-                        player.put("xp", response.optInt("my_xp", 0));
-                        player.put("wins", response.optInt("my_wins", 0));
-                    } catch (JSONException exception) {
-                        showMessage("Could not display your leaderboard position.");
-                    }
-                    addPvpLeaderboardRow(leaderboard, player, myRank, true);
                 }
             }
         });

@@ -477,6 +477,7 @@ test('native API shares learner data with the website and protects quiz answers'
     headers: { Cookie: websiteCookies.map(cookie => cookie.split(';', 1)[0]).join('; ') }
   });
   const activeChallengeHtml = await activeChallenge.text();
+  const challengeStandings = await (await fetch(`${baseUrl}/api/v1/pvp`, { headers })).json();
   assert.match(activeChallengeHtml, /data-pvp-match/);
   assert.match(activeChallengeHtml, /id="pvp-leaderboard"/);
   assert.match(activeChallengeHtml, /class="challenge-menu-heading"/);
@@ -486,6 +487,7 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.match(activeChallengeHtml, /class="pvp-leaderboard-trophy" src="\/leaderboard-trophy\.jpeg/);
   assert.match(activeChallengeHtml, /data-pvp-standings/);
   assert.match(activeChallengeHtml, /class="pvp-rank-points"/);
+  assert.equal((activeChallengeHtml.match(/class="pvp-rank-row/g) || []).length, challengeStandings.leaderboard.length);
   const trophyImage = await fetch(`${baseUrl}/leaderboard-trophy.jpeg`);
   assert.equal(trophyImage.status, 200);
   assert.match(trophyImage.headers.get('content-type'), /image\/jpeg/);
@@ -496,7 +498,7 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.match(activeChallengeHtml, /data-pvp-round-result/);
   assert.match(activeChallengeHtml, /Cancel search/);
   assert.match(activeChallengeHtml, /FIND MATCH/);
-  assert.match(activeChallengeHtml, /\/pvp\.js\?v=challenge-menu-v1/);
+  assert.match(activeChallengeHtml, /\/pvp\.js\?v=challenge-menu-v2/);
   const dedicatedMatchPage = await fetch(`${baseUrl}/pvp/match/${matchId}`, {
     headers: { Cookie: websiteCookies.map(cookie => cookie.split(';', 1)[0]).join('; ') }
   });
@@ -504,7 +506,7 @@ test('native API shares learner data with the website and protects quiz answers'
   const dedicatedMatchHtml = await dedicatedMatchPage.text();
   assert.match(dedicatedMatchHtml, /class="member-body pvp-match-body"/);
   assert.match(dedicatedMatchHtml, /data-pvp-match-id="\d+"/);
-  assert.match(dedicatedMatchHtml, /challenge-menu-v1/);
+  assert.match(dedicatedMatchHtml, /challenge-menu-v2/);
   assert.doesNotMatch(dedicatedMatchHtml, /class="dashboard-home-nav"/);
   const pvpScript = await fetch(`${baseUrl}/pvp.js`);
   assert.equal(pvpScript.status, 200);

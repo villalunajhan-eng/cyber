@@ -94,11 +94,8 @@
      <span class="pvp-rank-identity"><strong>${esc(player.username)}</strong><small>${player.is_you ? 'YOUR RANK' : `${player.wins} ${player.wins === 1 ? 'WIN' : 'WINS'}`}</small></span>
      <strong class="pvp-rank-points"><span aria-hidden="true">✦</span>${Number(player.xp || 0).toLocaleString()}<small>XP</small></strong>
     </li>`;
-    const topPlayers = leaderboard.slice(0, 8);
-    const self = leaderboard.find((player) => player.is_you);
-    const showPinnedSelf = self && self.rank > topPlayers.length;
-    const standings = topPlayers.length
-      ? `<ol class="pvp-rank-list" aria-label="Top PvP leaderboard players">${topPlayers.map((player) => rankRow(player)).join('')}</ol>${showPinnedSelf ? `<div class="pvp-rank-current-label">YOUR POSITION</div><ol class="pvp-rank-list pvp-rank-list-current" aria-label="Your PvP leaderboard position">${rankRow(self, true)}</ol>` : ''}`
+    const standings = leaderboard.length
+      ? `<ol class="pvp-rank-list" aria-label="PvP leaderboard players">${leaderboard.map((player) => rankRow(player)).join('')}</ol>`
       : '<div class="pvp-leaderboard-empty" role="status"><span class="pvp-leaderboard-icon" aria-hidden="true">&#x2694;</span><div><b>The leaderboard starts with the first match</b><p>Earn PvP XP by answering correctly and winning matches.</p></div></div>';
     return `<section class="pvp-page pvp-leaderboard-page">
   <header class="challenge-menu-heading"><p class="learner-kicker">CYBERWISE · MISSION CONTROL</p><h1>Choose your next challenge</h1><p>Sharpen your instincts solo, or face another learner in the arena.</p></header>
