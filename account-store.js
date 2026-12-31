@@ -12,11 +12,11 @@ let achievements;
 let activities;
 let pvpResults;
 
-export async function connectAccountStore(uri) {
+export async function connectAccountStore(uri, databaseName) {
   if (!uri) throw new Error('MONGODB_URI is required for account storage.');
   client = new MongoClient(uri, { serverSelectionTimeoutMS: 10000 });
   await client.connect();
-  const database = client.db();
+  const database = databaseName ? client.db(databaseName) : client.db();
   users = database.collection('users');
   counters = database.collection('_counters');
   translations = database.collection('translations');
@@ -40,6 +40,7 @@ export async function connectAccountStore(uri) {
     pvpResults.createIndex({ legacyMatchId: 1 }, { unique: true, sparse: true }),
     pvpResults.createIndex({ localMatchId: 1 }, { unique: true, sparse: true }),
     pvpResults.createIndex({ status: 1, completedAt: -1 }),
+    pvpResults.createIndex({ status: 1, 'players.userId': 1 }),
   ]);
   return { users, counters };
 }
@@ -209,23 +210,34 @@ export async function savePvpMatchResult(match) {
 
 export async function pvpLeaderboard() {
   requireProgressStore();
-  const grouped = await pvpResults.aggregate([
-    { $match: { status: { $in: ['completed', 'draw'] } } },
-    { $unwind: '$players' },
-    { $group: {
-      _id: '$players.userId',
-      username: { $last: '$players.username' },
-      xp: { $sum: '$players.xp' },
-      wins: { $sum: { $cond: ['$players.won', 1, 0] } },
+  const standings = await users.aggregate([
+    { $match: { role: 'user', status: 'active', localId: { $type: 'number' } } },
+    { $lookup: {
+      from: pvpResults.collectionName,
+      let: { learnerId: '$localId' },
+      pipeline: [
+        { $match: { status: { $in: ['completed', 'draw'] } } },
+        { $unwind: '$players' },
+        { $match: { $expr: { $eq: ['$players.userId', '$$learnerId'] } } },
+        { $group: {
+          _id: null,
+          xp: { $sum: { $ifNull: ['$players.xp', 0] } },
+          wins: { $sum: { $cond: [{ $eq: ['$players.won', true] }, 1, 0] } },
+        } },
+      ],
+      as: 'pvpStats',
     } },
-    { $lookup: { from: 'users', localField: '_id', foreignField: 'localId', as: 'account' } },
-    { $unwind: '$account' },
-    { $match: { 'account.role': 'user', 'account.status': 'active' } },
-    { $project: { _id: 1, username: '$account.username', xp: 1, wins: 1 } },
+    { $project: {
+      _id: 0,
+      id: '$localId',
+      username: 1,
+      xp: { $ifNull: [{ $arrayElemAt: ['$pvpStats.xp', 0] }, 0] },
+      wins: { $ifNull: [{ $arrayElemAt: ['$pvpStats.wins', 0] }, 0] },
+    } },
     { $sort: { xp: -1, wins: -1, username: 1 } },
   ]).toArray();
-  return grouped.map((player, index) => {
-    return { id: player._id, username: player.username, xp: player.xp, wins: player.wins, rank: index + 1 };
+  return standings.map((player, index) => {
+    return { ...player, rank: index + 1 };
   });
 }
 

@@ -687,7 +687,7 @@ async function main(){
  let startupReady=false;
  const server=http.createServer((req,res)=>{const path=new URL(req.url,`http://${req.headers.host||'localhost'}`).pathname;if(path==='/healthz'){res.writeHead(startupReady?200:503,{'Content-Type':'text/plain; charset=utf-8'});res.end(startupReady?'ok':'starting');return;}res.writeHead(503,{'Content-Type':'text/plain; charset=utf-8','Retry-After':'5'});res.end('CyberWise is starting.');});
  server.listen(PORT,()=>console.log(`CyberWise is listening on port ${PORT}; connecting account storage.`));
- await connectAccountStore(process.env.MONGODB_URI);
+ await connectAccountStore(process.env.MONGODB_URI,process.env.CYBERWISE_MONGODB_DATABASE);
  await importLocalAccounts(q('SELECT id,full_name,email,username,password_hash,role,status,avatar_id,language,created_at FROM users').map(mongoAccountFields));
  const legacyMatches=q("SELECT * FROM pvp_matches WHERE status IN ('completed','draw')").map(match=>{
   const first=one('SELECT username FROM users WHERE id=?',match.player_one_id),second=one('SELECT username FROM users WHERE id=?',match.player_two_id);

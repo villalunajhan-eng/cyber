@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
+import { MongoClient } from 'mongodb';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,8 +16,23 @@ let server;
 let directory;
 let baseUrl;
 let serverOutput = '';
+let testMongoUri;
+let testMongoDatabase;
 
 before(async () => {
+  testMongoUri = process.env.MONGODB_URI;
+  if (!testMongoUri) {
+    try {
+      const envFile = await readFile(new URL('../.env', import.meta.url), 'utf8');
+      const setting = envFile.split(/\r?\n/).find(line => /^\s*MONGODB_URI\s*=/.test(line));
+      if (setting) {
+        testMongoUri = setting.slice(setting.indexOf('=') + 1).trim().replace(/^(['"])(.*)\1$/, '$2');
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+  testMongoDatabase = `cyberwise_test_${process.pid}_${Date.now()}`;
   directory = await mkdtemp(join(tmpdir(), 'cyberwise-api-'));
   const database = new DatabaseSync(join(directory, 'test.sqlite'));
   database.exec(`
@@ -53,8 +69,10 @@ before(async () => {
     cwd: new URL('..', import.meta.url),
     env: {
       ...process.env,
+      ...(testMongoUri ? { MONGODB_URI: testMongoUri } : {}),
       PORT: String(port),
       CYBERWISE_DB: join(directory, 'test.sqlite'),
+      CYBERWISE_MONGODB_DATABASE: testMongoDatabase,
       SESSION_SECRET: 'test-only-session-secret-for-cyberwise-api',
       CYBERWISE_ADMIN_EMAIL: '',
       CYBERWISE_ADMIN_PASSWORD: '',
@@ -93,6 +111,15 @@ after(async () => {
   }
   if (directory) {
     await rm(directory, { recursive: true, force: true });
+  }
+  if (testMongoUri) {
+    const mongo = new MongoClient(testMongoUri, { serverSelectionTimeoutMS: 10000 });
+    try {
+      await mongo.connect();
+      await mongo.db(testMongoDatabase).dropDatabase();
+    } finally {
+      await mongo.close();
+    }
   }
 });
 
@@ -340,6 +367,10 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.equal(standings.seconds_per_question, 15);
   assert.ok(standings.quiz_count > 0);
   assert.ok(standings.course_bank.levels > 0);
+  const noMatchStanding = standings.leaderboard.find(player => player.username === session.user.username);
+  assert.ok(noMatchStanding, 'registered learners without PvP matches should still appear in standings');
+  assert.equal(noMatchStanding.xp, 0);
+  assert.equal(noMatchStanding.wins, 0);
   const opponentRegistration = await fetch(`${baseUrl}/api/v1/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
