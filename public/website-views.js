@@ -129,7 +129,7 @@
    </article>
   </section>
   <section class="pvp-leaderboard" id="pvp-leaderboard" aria-labelledby="pvp-leaderboard-title">
-   <header class="pvp-leaderboard-heading"><span class="pvp-leaderboard-trophy" aria-hidden="true">🏆</span><div><p class="learner-kicker">CYBERWISE ARENA</p><h2 id="pvp-leaderboard-title">Leaderboard</h2><span class="pvp-leaderboard-badge">RANKED BY XP</span></div></header>
+   <header class="pvp-leaderboard-heading"><img class="pvp-leaderboard-trophy" src="/leaderboard-trophy.jpeg?v=1" alt=""><div><p class="learner-kicker">CYBERWISE ARENA</p><h2 id="pvp-leaderboard-title">Leaderboard</h2><span class="pvp-leaderboard-badge">RANKED BY XP</span></div></header>
    <div class="pvp-leaderboard-standings" data-pvp-standings>${standings}</div>
   </section>
  </section>`;

@@ -452,9 +452,13 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.match(activeChallengeHtml, /href="\/quiz"[^>]*>[\s\S]*?<strong>Quiz<\/strong>/);
   assert.match(activeChallengeHtml, /class="challenge-mode-card challenge-mode-pvp"/);
   assert.match(activeChallengeHtml, /data-pvp-join/);
-  assert.match(activeChallengeHtml, /class="pvp-leaderboard-trophy"/);
+  assert.match(activeChallengeHtml, /class="pvp-leaderboard-trophy" src="\/leaderboard-trophy\.jpeg/);
   assert.match(activeChallengeHtml, /data-pvp-standings/);
   assert.match(activeChallengeHtml, /class="pvp-rank-points"/);
+  const trophyImage = await fetch(`${baseUrl}/leaderboard-trophy.jpeg`);
+  assert.equal(trophyImage.status, 200);
+  assert.match(trophyImage.headers.get('content-type'), /image\/jpeg/);
+  assert.ok((await trophyImage.arrayBuffer()).byteLength > 10000);
   assert.match(activeChallengeHtml, /Choose your next challenge/);
   assert.doesNotMatch(activeChallengeHtml, /class="pvp-mode-section"/);
   assert.match(activeChallengeHtml, /data-pvp-search/);

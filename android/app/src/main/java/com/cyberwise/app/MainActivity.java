@@ -2382,7 +2382,30 @@ public final class MainActivity extends Activity {
 
             LinearLayout leaderboard = addCard(page);
             leaderboard.setBackground(shape(Color.rgb(76, 25, 126), 22, Color.rgb(229, 169, 47)));
-            addText(leaderboard, "🏆  LEADERBOARD", 20, Color.rgb(255, 238, 174), true);
+            LinearLayout leaderboardHeading = new LinearLayout(this);
+            leaderboardHeading.setGravity(Gravity.CENTER_VERTICAL);
+            ImageView trophy = new ImageView(this);
+            trophy.setContentDescription("Leaderboard trophy");
+            trophy.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            trophy.setBackground(shape(Color.rgb(16, 33, 58), 14, Color.rgb(255, 214, 109)));
+            trophy.setClipToOutline(true);
+            try (InputStream input = getAssets().open("leaderboard-trophy.jpeg")) {
+                trophy.setImageBitmap(BitmapFactory.decodeStream(input));
+            } catch (IOException exception) {
+                Log.w("CyberWise", "Could not load the leaderboard trophy image.", exception);
+            }
+            leaderboardHeading.addView(trophy, new LinearLayout.LayoutParams(dp(66), dp(66)));
+            LinearLayout leaderboardTitle = column();
+            TextView title = label("LEADERBOARD", 19, Color.rgb(255, 238, 174), true);
+            leaderboardTitle.addView(title);
+            TextView subtitle = label("CYBERWISE ARENA", 10, Color.rgb(235, 213, 250), true);
+            leaderboardTitle.addView(subtitle);
+            LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            titleParams.leftMargin = dp(10);
+            leaderboardHeading.addView(leaderboardTitle, titleParams);
+            leaderboard.addView(leaderboardHeading, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             addText(leaderboard, "Ranked by PvP XP · wins", 12, Color.rgb(235, 213, 250), false);
             JSONArray players = response.optJSONArray("leaderboard");
             if (players == null || players.length() == 0) {
