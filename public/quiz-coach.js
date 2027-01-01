@@ -1008,6 +1008,7 @@
               'course-1-4': 'Putek, ebidensiya na nga ang pinag-uusapan, parang tsismis lang ang tingin mo! Ang tamang sagot ay titik B. Maaaring ebidensiyang digital ang mensahe at log kung may kaugnayan, legal na nakuha, at napatunayan.',
               'course-1-5': 'Wow, akala mo dahil fake profile, wala nang makakakilala? Galing naman ng detective natin! Ang tamang sagot ay titik C. Maaaring magtago ng pagkakakilanlan ang pekeng profile, pero makatutulong ang ibang rekord.',
               'course-2-1': 'Gago! Text message na nga ang clue. Hindi mo pa nahuli? Nagbabasa ka ba o nag-scroll lang? Ang tamang sagot ay titik B. Ang smishing ay phishing sa text. Nililinlang ng phishing ang tao para magbahagi ng impormasyon o kumilos nang hindi ligtas.',
+              'course-2-2': 'Virus at worm, pinagpalit mo? Ano yan? Magpinsan kaya, pareho lang? Ang tamang sagot ay titik B. Kumakabit ang virus sa file. Kumakalat ang worm sa mga system nang walang host file.',
             }[result.tagalog_voiceover_key] || responseText
           : responseText;
         fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => {
