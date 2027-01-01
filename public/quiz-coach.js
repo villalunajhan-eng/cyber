@@ -1007,6 +1007,7 @@
               'course-1-3': 'Ay wow, may sariling definition ka? Ikaw na gumawa ng batas? Ang tamang sagot ay titik A. Ang instrumento ang gamit sa paggawa ng krimen; ang target naman ang pinatutungkulan nito.',
               'course-1-4': 'Putek, ebidensiya na nga ang pinag-uusapan, parang tsismis lang ang tingin mo! Ang tamang sagot ay titik B. Maaaring ebidensiyang digital ang mensahe at log kung may kaugnayan, legal na nakuha, at napatunayan.',
               'course-1-5': 'Wow, akala mo dahil fake profile, wala nang makakakilala? Galing naman ng detective natin! Ang tamang sagot ay titik C. Maaaring magtago ng pagkakakilanlan ang pekeng profile, pero makatutulong ang ibang rekord.',
+              'course-2-1': 'Gago! Text message na nga ang clue. Hindi mo pa nahuli? Nagbabasa ka ba o nag-scroll lang? Ang tamang sagot ay titik B. Ang smishing ay phishing sa text. Nililinlang ng phishing ang tao para magbahagi ng impormasyon o kumilos nang hindi ligtas.',
             }[result.tagalog_voiceover_key] || responseText
           : responseText;
         fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => {

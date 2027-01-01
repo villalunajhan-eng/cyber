@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { COURSE_LEVELS } from '../course-content.js';
 import {
@@ -59,6 +60,13 @@ test('level 2 question 1 incorrect feedback uses the supplied MP3 with lip-sync 
   assert.ok(clip.mouth_cues.every(cue => Number.isFinite(cue.start)
     && Number.isFinite(cue.end) && cue.start >= 0 && cue.end > cue.start));
   assert.ok(clip.mouth_cues.at(-1).end > 17);
+});
+
+test('level 2 question 1 incorrect subtitle matches its Tagalog voiceover', async () => {
+  const coachScript = await readFile(new URL('../public/quiz-coach.js', import.meta.url), 'utf8');
+  assert.ok(coachScript.includes(
+    "'course-2-1': 'Gago! Text message na nga ang clue. Hindi mo pa nahuli? Nagbabasa ka ba o nag-scroll lang? Ang tamang sagot ay titik B. Ang smishing ay phishing sa text. Nililinlang ng phishing ang tao para magbahagi ng impormasyon o kumilos nang hindi ligtas.'",
+  ));
 });
 
 test('level 1 questions 3 through 5 incorrect feedback use the supplied MP3 clips', () => {
