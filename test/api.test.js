@@ -344,6 +344,17 @@ test('native API shares learner data with the website and protects quiz answers'
   assert.equal(savedVoiceoverResponse.status, 200);
   assert.deepEqual(await savedVoiceoverResponse.json(), readTagalogVoiceoverClip('course-1-1-incorrect'));
 
+  const levelTwoVoiceoverResponse = await fetch(`${baseUrl}/api/v1/quiz/speech`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      text: 'Hindi tama ang sagot.',
+      voiceover_key: 'course-2-1-incorrect'
+    })
+  });
+  assert.equal(levelTwoVoiceoverResponse.status, 200);
+  assert.deepEqual(await levelTwoVoiceoverResponse.json(), readTagalogVoiceoverClip('course-2-1-incorrect'));
+
   const missingVoiceoverResponse = await fetch(`${baseUrl}/api/v1/quiz/speech`, {
     method: 'POST',
     headers,
