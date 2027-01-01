@@ -369,6 +369,48 @@ test('native API shares learner data with the website and protects quiz answers'
     readTagalogVoiceoverClip('course-2-2-incorrect')
   );
 
+  const levelTwoQuestionThreeVoiceoverResponse = await fetch(`${baseUrl}/api/v1/quiz/speech`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      text: 'Hindi tama ang sagot.',
+      voiceover_key: 'course-2-3-incorrect'
+    })
+  });
+  assert.equal(levelTwoQuestionThreeVoiceoverResponse.status, 200);
+  assert.deepEqual(
+    await levelTwoQuestionThreeVoiceoverResponse.json(),
+    readTagalogVoiceoverClip('course-2-3-incorrect')
+  );
+
+  const levelTwoQuestionFourVoiceoverResponse = await fetch(`${baseUrl}/api/v1/quiz/speech`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      text: 'Hindi tama ang sagot.',
+      voiceover_key: 'course-2-4-incorrect'
+    })
+  });
+  assert.equal(levelTwoQuestionFourVoiceoverResponse.status, 200);
+  assert.deepEqual(
+    await levelTwoQuestionFourVoiceoverResponse.json(),
+    readTagalogVoiceoverClip('course-2-4-incorrect')
+  );
+
+  const levelTwoQuestionFiveVoiceoverResponse = await fetch(`${baseUrl}/api/v1/quiz/speech`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      text: 'Hindi tama ang sagot.',
+      voiceover_key: 'course-2-5-incorrect'
+    })
+  });
+  assert.equal(levelTwoQuestionFiveVoiceoverResponse.status, 200);
+  assert.deepEqual(
+    await levelTwoQuestionFiveVoiceoverResponse.json(),
+    readTagalogVoiceoverClip('course-2-5-incorrect')
+  );
+
   const missingVoiceoverResponse = await fetch(`${baseUrl}/api/v1/quiz/speech`, {
     method: 'POST',
     headers,

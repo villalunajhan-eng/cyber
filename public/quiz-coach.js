@@ -1009,6 +1009,9 @@
               'course-1-5': 'Wow, akala mo dahil fake profile, wala nang makakakilala? Galing naman ng detective natin! Ang tamang sagot ay titik C. Maaaring magtago ng pagkakakilanlan ang pekeng profile, pero makatutulong ang ibang rekord.',
               'course-2-1': 'Gago! Text message na nga ang clue. Hindi mo pa nahuli? Nagbabasa ka ba o nag-scroll lang? Ang tamang sagot ay titik B. Ang smishing ay phishing sa text. Nililinlang ng phishing ang tao para magbahagi ng impormasyon o kumilos nang hindi ligtas.',
               'course-2-2': 'Virus at worm, pinagpalit mo? Ano yan? Magpinsan kaya, pareho lang? Ang tamang sagot ay titik B. Kumakabit ang virus sa file. Kumakalat ang worm sa mga system nang walang host file.',
+              'course-2-3': 'Putek! Parang malware na rin ang takbo ng pag-iisip mo! Ang tamang sagot ay titik A. Nagpapanggap na lehitimong software ang Trojan. Lihim namang sumusubaybay o nangongolekta ng datos ang spyware.',
+              'course-2-4': 'Shit! Mas mabilis pa yata mag-isip ang calculator kaysa sa’yo! Ang tamang sagot ay titik B. Hindi garantiya ng pagbawi ang pagbabayad sa ransomware. Panatilihin ang ebidensiya at sundin ang ligtas na plano.',
+              'course-2-5': 'Gago! Pati scammer, mapapailing sa sagot mo! Ang tamang sagot ay titik C. Suriin ang delivery alert sa official na app o site. Huwag ibigay ang OTP.',
             }[result.tagalog_voiceover_key] || responseText
           : responseText;
         fieldset.querySelectorAll('input[type="radio"]').forEach((choice) => {

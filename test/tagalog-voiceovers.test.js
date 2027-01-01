@@ -84,6 +84,51 @@ test('level 2 question 2 incorrect feedback uses the supplied MP3 and matching s
   ));
 });
 
+test('level 2 question 3 incorrect feedback uses the supplied MP3 and matching subtitle', async () => {
+  const clip = readTagalogVoiceoverClip('course-2-3-incorrect');
+  assert.equal(clip.audio_mime_type, 'audio/mpeg');
+  assert.ok(Buffer.from(clip.audio_base64, 'base64').length > 200_000);
+  assert.ok(clip.mouth_cues.length > 0);
+  assert.ok(clip.mouth_cues.every(cue => Number.isFinite(cue.start)
+    && Number.isFinite(cue.end) && cue.start >= 0 && cue.end > cue.start));
+  assert.ok(clip.mouth_cues.at(-1).end > 13);
+
+  const coachScript = await readFile(new URL('../public/quiz-coach.js', import.meta.url), 'utf8');
+  assert.ok(coachScript.includes(
+    "'course-2-3': 'Putek! Parang malware na rin ang takbo ng pag-iisip mo! Ang tamang sagot ay titik A. Nagpapanggap na lehitimong software ang Trojan. Lihim namang sumusubaybay o nangongolekta ng datos ang spyware.'",
+  ));
+});
+
+test('level 2 question 4 incorrect feedback uses the supplied MP3 and matching subtitle', async () => {
+  const clip = readTagalogVoiceoverClip('course-2-4-incorrect');
+  assert.equal(clip.audio_mime_type, 'audio/mpeg');
+  assert.ok(Buffer.from(clip.audio_base64, 'base64').length > 200_000);
+  assert.ok(clip.mouth_cues.length > 0);
+  assert.ok(clip.mouth_cues.every(cue => Number.isFinite(cue.start)
+    && Number.isFinite(cue.end) && cue.start >= 0 && cue.end > cue.start));
+  assert.ok(clip.mouth_cues.at(-1).end > 14);
+
+  const coachScript = await readFile(new URL('../public/quiz-coach.js', import.meta.url), 'utf8');
+  assert.ok(coachScript.includes(
+    "'course-2-4': 'Shit! Mas mabilis pa yata mag-isip ang calculator kaysa sa’yo! Ang tamang sagot ay titik B. Hindi garantiya ng pagbawi ang pagbabayad sa ransomware. Panatilihin ang ebidensiya at sundin ang ligtas na plano.'",
+  ));
+});
+
+test('level 2 question 5 incorrect feedback uses the supplied MP3 and matching subtitle', async () => {
+  const clip = readTagalogVoiceoverClip('course-2-5-incorrect');
+  assert.equal(clip.audio_mime_type, 'audio/mpeg');
+  assert.ok(Buffer.from(clip.audio_base64, 'base64').length > 200_000);
+  assert.ok(clip.mouth_cues.length > 0);
+  assert.ok(clip.mouth_cues.every(cue => Number.isFinite(cue.start)
+    && Number.isFinite(cue.end) && cue.start >= 0 && cue.end > cue.start));
+  assert.ok(clip.mouth_cues.at(-1).end > 11);
+
+  const coachScript = await readFile(new URL('../public/quiz-coach.js', import.meta.url), 'utf8');
+  assert.ok(coachScript.includes(
+    "'course-2-5': 'Gago! Pati scammer, mapapailing sa sagot mo! Ang tamang sagot ay titik C. Suriin ang delivery alert sa official na app o site. Huwag ibigay ang OTP.'",
+  ));
+});
+
 test('level 1 questions 3 through 5 incorrect feedback use the supplied MP3 clips', () => {
   for (const questionNumber of [3, 4, 5]) {
     const clip = readTagalogVoiceoverClip(`course-1-${questionNumber}-incorrect`);
